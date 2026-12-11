@@ -1,0 +1,45 @@
+# Prova su Windows del comando dell'accesso diretto generato dalla console (lavoro 59), con una finta console locale.
+# CASO=migrazione: c'e' RustDesk ufficiale -> FastmediaAssistenza con lo stesso ID, RustDesk tolto.
+# CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
+$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+$errori = @()
+function Esito($nome, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $nome" } else { Write-Host "FALLISCE $nome  [$extra]"; $script:errori += $nome } }
+function Leggi-Id($exe) { for ($i = 0; $i -lt 20; $i++) { $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($id) { return $id }; Start-Sleep 2 }; return "" }
+function Ricevuti { @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -like '*/registra' }) }
+$rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"; $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
+Remove-Item ricevuti.jsonl -ErrorAction SilentlyContinue
+$console = Start-Process -FilePath python -ArgumentList "prove/console-finta.py" -PassThru -NoNewWindow
+Start-Sleep 3
+$idVecchio = ""
+if ($env:CASO -eq "migrazione") {
+  $rd = Join-Path $env:TEMP "rustdesk.exe"
+  Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.exe" -OutFile $rd -UseBasicParsing
+  $p = Start-Process -FilePath $rd -ArgumentList "--silent-install" -PassThru
+  for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $rdExe) -and (Get-Service RustDesk -ErrorAction SilentlyContinue) -and -not @(Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count) { break } }
+  $idVecchio = Leggi-Id $rdExe
+  Esito "RustDesk ufficiale installato (ID $idVecchio)" ($idVecchio.Length -ge 9)
+}
+Write-Host "===== comando (interruttore acceso) ====="
+& ([scriptblock]::Create((Get-Content -Raw prove/comando-acceso.ps1))) *>&1 | ForEach-Object { Write-Host "  | $_" }
+Write-Host "========================================="
+Esito "FastmediaAssistenza installato e servizio attivo" ((Test-Path $fmExe) -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue).Status -eq "Running")
+Esito "RustDesk ufficiale assente (programma e servizio)" (-not (Test-Path $rdExe) -and -not (Get-Service RustDesk -ErrorAction SilentlyContinue))
+$id = Leggi-Id $fmExe
+$r = Ricevuti
+Esito "console: una registrazione con l'ID del PC e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password_lunga -eq 20) ($r | ConvertTo-Json -Compress)
+if ($env:CASO -eq "migrazione") { Esito "stesso ID di RustDesk" ($id -eq $idVecchio) "$idVecchio -> $id" }
+Esito "segreto del PC salvato" (Test-Path "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia\pc-segreto.txt")
+Esito "release installata ricordata" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -match '^v\d+\.\d+\.\d+-fm\d+$')
+Write-Host "Desktop pubblico:" (@(Get-ChildItem "$env:PUBLIC\Desktop" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')
+Esito "niente collegamento «Fastmedia Assistenza» doppio sul desktop" (-not (Test-Path "$env:PUBLIC\Desktop\Fastmedia Assistenza.lnk"))
+Esito "niente collegamento RustDesk sul desktop" (-not (Test-Path "$env:PUBLIC\Desktop\RustDesk.lnk"))
+if ($env:CASO -eq "nuovo") {
+  Write-Host "===== comando (interruttore spento) ====="
+  & ([scriptblock]::Create((Get-Content -Raw prove/comando-spento.ps1))) *>&1 | ForEach-Object { Write-Host "  | $_" }
+  Write-Host "========================================="
+  Esito "spento: RustDesk non installato accanto" (-not (Test-Path $rdExe) -and -not (Get-Service RustDesk -ErrorAction SilentlyContinue))
+  $r = Ricevuti
+  Esito "spento: seconda registrazione con lo stesso ID" ($r.Count -eq 2 -and $r[1].id -eq $id) ($r | ConvertTo-Json -Compress)
+}
+Stop-Process -Id $console.Id -Force -ErrorAction SilentlyContinue
+if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK" }

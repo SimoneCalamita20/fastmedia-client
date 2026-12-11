@@ -1,0 +1,20 @@
+# Prova su Windows (runner di GitHub) del comando dell'accesso diretto generato dalla console (lavoro 59).
+name: Prova comando
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prova:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: [migrazione, nuovo]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Comando
+        shell: powershell
+        env:
+          CASO: ${{ matrix.caso }}
+        run: ./prove/comando.ps1
