@@ -78,7 +78,7 @@ if ($motivo) {
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm2'; $marchioSha = 'DD4CCABE10190EA22966CD244FA763EC65BDF6B27CDEA6316F21610E9D7A4F9D'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm2'; $marchioSha = '78A4181F1D97E61F763679E48D5FD80DEA019B66894CB5B77C94EF6D2BD148C5'   # vuoti: interruttore spento in console
 $conMarchio = ($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe)
 if ($conMarchio) { $app = "FastmediaAssistenza"; $exe = $fmExe; $proc = "FastmediaAssistenza" } else { $app = "RustDesk"; $exe = $rdExe; $proc = "rustdesk" }
 $svcName = $app

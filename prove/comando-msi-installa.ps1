@@ -1,0 +1,260 @@
+# Fastmedia Assistenza Remota - installazione dall'MSI. Sede: Sede Comando 59
+# La lancia l'MSI come SYSTEM. Registro: C:\Windows\Temp\fastmedia-rustdesk.log
+$ErrorActionPreference = "Stop"
+$log = Join-Path $env:windir "Temp\fastmedia-rustdesk.log"
+function Scrivi($t) { $r = "$(Get-Date -Format s) [msi] $t"; try { Add-Content -LiteralPath $log -Value $r } catch {} }
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+$ver = "1.5.3"
+$setup = Join-Path $PSScriptRoot "FastmediaAssistenza.exe"
+$cfg = "=0nI9s0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLt0SLtkI6ISeltmIsICbhN2bs5SY29mcw5SO1UGZlN3LvozcwRHdoJiOikGchJCLiwWYj9GbuEmdvJHcukTNlRWZzJiOikXYsVmciwiIsF2YvxmLhZ3byBnL5UTZkV2ciojI0N3boJye"
+# Decisione 55: un PC gia' collegato a un ALTRO server RustDesk (es. il server dedicato di un cliente) non si sposta.
+# Si guarda la chiave del server nella configurazione di RustDesk (solo se RustDesk e' installato; lavoro 59: anche FastmediaAssistenza). Va bene: la chiave di
+# questa sede; per un server dedicato anche quella della sede Fastmedia (passaggio al server del cliente, lavoro 45);
+# lo stesso indirizzo di questa sede (sede reinstallata con chiavi nuove).
+$chiaviOk = @('KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK=')
+# chiavi dei server nostri eliminati dalla console (Decisione 58): il PC si sposta, ma non conta come «gia' nostro»
+# (la domanda alla console della Decisione 56 si fa lo stesso)
+$chiaviTolte = @()
+$hostSede = 'sede59.prova.local'
+$altro = ""; $altroKey = ""; $altroHost = ""
+$giaNostro = $false
+# lavoro 59: sia RustDesk sia FastmediaAssistenza (il programma col marchio, stessa configurazione con un altro nome)
+foreach ($fmApp in @(@("RustDesk", "rustdesk.exe"), @("FastmediaAssistenza", "FastmediaAssistenza.exe"))) {
+  if (-not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles "$($fmApp[0])\$($fmApp[1])"))) { continue }
+  $tomls = @("$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$($fmApp[0])\config\$($fmApp[0])2.toml") | Where-Object { Test-Path -LiteralPath $_ }
+  if (-not $tomls) { $tomls = @(Get-ChildItem -Path "$env:SystemDrive\Users\*\AppData\Roaming\$($fmApp[0])\config\$($fmApp[0])2.toml" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+  foreach ($t in $tomls) {
+    try {
+      $txt = [IO.File]::ReadAllText($t)
+      $mk = [regex]::Match($txt, '(?m)^\s*key\s*=\s*[''"]([^''"]*)[''"]')
+      $mh = [regex]::Match($txt, '(?m)^\s*custom-rendezvous-server\s*=\s*[''"]([^''"]*)[''"]')
+      $hPc = ($mh.Groups[1].Value -replace ':\d+$', '')
+      if ($mk.Success -and $mk.Groups[1].Value -and -not ($chiaviOk -ccontains $mk.Groups[1].Value) -and -not ($chiaviTolte -ccontains $mk.Groups[1].Value) -and -not ($hostSede -and $hPc -ieq $hostSede)) {
+        $altro = $mh.Groups[1].Value; if (-not $altro) { $altro = "un server con un'altra chiave" }
+        $altroKey = $mk.Groups[1].Value; $altroHost = $hPc
+      } elseif ($mk.Success -and $mk.Groups[1].Value -and -not ($chiaviTolte -ccontains $mk.Groups[1].Value)) { $giaNostro = $true }
+    } catch {}
+  }
+}
+$motivo = ""
+# Decisione 56 solo per la sede Fastmedia e solo con un codice (il pacchetto «solo programma» non ne ha: niente controllo)
+$controllaConsole = ($false -and ('CODICEprova59abcdefgh' -ne ''))
+if ($altro) {
+  $motivo = "Questo PC e' gia' collegato a un altro server RustDesk ($altro): non lo sposto. Usa il comando dell'accesso diretto (o l'MSI) di quel server, dalla sua pagina in console. Se era un nostro server eliminato: in console, Server dedicati, premi 'Era un nostro server' e rilancia."
+  # Simone 10/12/2026: lo si segnala alla console (admin: «Era un nostro server: sposta i suoi PC»)
+  if ('CODICEprova59abcdefgh' -ne '') {
+    try {
+      $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME; key = $altroKey; host = $altroHost } | ConvertTo-Json -Compress
+      Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
+    } catch {}
+  }
+} elseif ($controllaConsole -and -not $giaNostro) {
+  # Decisione 56: prima di installare, la console dice se il PC (per nome) e' di un cliente con un server dedicato
+  # 11/12/2026: tre tentativi (all'avvio del PC, con GPO o Intune, la rete puo' non essere ancora pronta)
+  $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME } | ConvertTo-Json -Compress
+  for ($t = 1; $t -le 3; $t++) {
+    try {
+      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
+      $motivo = ""; if ($rc.ferma) { $motivo = "$($rc.ferma)" }
+      break
+    } catch {
+      $motivo = "Non riesco a controllare questo PC con la console ($($_.Exception.Message)): non installo niente, riprova tra poco."
+      if ($t -lt 3) { Start-Sleep -Seconds 20 }
+    }
+  }
+}
+if ($motivo) {
+  Scrivi "$motivo"; exit 1603
+}
+$stato = Join-Path $env:ProgramData "Fastmedia"
+New-Item -ItemType Directory -Force -Path $stato | Out-Null
+# lavoro 59: FastmediaAssistenza (interruttore in console, o gia' sul PC) oppure il RustDesk ufficiale come prima
+$cerafm = (Test-Path -LiteralPath (Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe")) -or (Test-Path -LiteralPath (Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"))
+$installatoOra = $false
+# programma da usare: FastmediaAssistenza se l'interruttore in console e' acceso o se c'e' gia' (mai il RustDesk
+# ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
+$rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
+$fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
+$marchioRel = 'v1.5.3-fm2'; $marchioSha = '78A4181F1D97E61F763679E48D5FD80DEA019B66894CB5B77C94EF6D2BD148C5'   # vuoti: interruttore spento in console
+$conMarchio = ($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe)
+if ($conMarchio) { $app = "FastmediaAssistenza"; $exe = $fmExe; $proc = "FastmediaAssistenza" } else { $app = "RustDesk"; $exe = $rdExe; $proc = "rustdesk" }
+$svcName = $app
+$togliUfficiale = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
+function Rimetti-Ufficiale {
+  # qualcosa non e' andato: via FastmediaAssistenza appena messo e la sua configurazione copiata, RustDesk come prima
+  if (Test-Path -LiteralPath $fmExe) { try { $q = Start-Process -FilePath $fmExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) } catch {} }
+  foreach ($d in @($fmCreati)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+  Remove-Item -LiteralPath (Join-Path $env:ProgramData "Fastmedia\programma-release.txt") -Force -ErrorAction SilentlyContinue
+  try { Set-Service -Name RustDesk -StartupType Automatic -ErrorAction Stop; Start-Service -Name RustDesk -ErrorAction SilentlyContinue } catch {}
+}
+if ($conMarchio) {
+  $togliUfficiale = Test-Path -LiteralPath $rdExe   # alla fine si toglie il RustDesk ufficiale (dopo il controllo dell'ID)
+  $migra = $togliUfficiale -and -not (Test-Path -LiteralPath $fmExe)
+  $segnoRel = Join-Path $env:ProgramData "Fastmedia\programma-release.txt"
+  $relInst = ""; if (Test-Path -LiteralPath $segnoRel) { $relInst = (Get-Content -LiteralPath $segnoRel -Raw).Trim() }
+  if ($marchioRel -and (-not (Test-Path -LiteralPath $fmExe) -or $relInst -ne $marchioRel)) {
+    Scrivi "Programma di assistenza FastmediaAssistenza $marchioRel"
+    $setupFm = Join-Path $PSScriptRoot "FastmediaAssistenza.exe"
+    if ((Get-FileHash -LiteralPath $setupFm -Algorithm SHA256).Hash -ne $marchioSha) {
+      Remove-Item -LiteralPath $setupFm -Force -ErrorAction SilentlyContinue
+      Scrivi "ERRORE: il programma scaricato non e' quello di Fastmedia (impronta diversa). Non installo niente, avvisa Fastmedia."
+      exit 1603
+    }
+    if ($migra) {
+      # passaggio da RustDesk: si ferma RustDesk e si copia la sua configurazione col nome nuovo (stesso ID e stessa chiave)
+      $idVecchio = ((& $rdExe --get-id | Out-String).Trim()) -replace '[^0-9]', ''
+      Scrivi "Passo da RustDesk a FastmediaAssistenza tenendo lo stesso ID ($idVecchio)"
+      Stop-Service -Name RustDesk -Force -ErrorAction SilentlyContinue
+      try { Set-Service -Name RustDesk -StartupType Disabled -ErrorAction Stop } catch {}
+      Get-Process -Name rustdesk -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Seconds 2
+      $radici = @("$env:windir\ServiceProfiles\LocalService\AppData\Roaming", "$env:windir\System32\config\systemprofile\AppData\Roaming")
+      $radici += @(Get-ChildItem -Path "$env:SystemDrive\Users\*\AppData\Roaming" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+      foreach ($r in $radici) {
+        $da = Join-Path $r "RustDesk\config"; $a = Join-Path $r "FastmediaAssistenza\config"
+        if (-not (Test-Path -LiteralPath $da) -or (Test-Path -LiteralPath (Join-Path $a "FastmediaAssistenza.toml"))) { continue }
+        # sicurezza: niente link/junction nella cartella di RustDesk (un utente potrebbe puntare a file di sistema)
+        $sospetto = $false; $q = $da
+        for ($i = 0; $i -lt 3; $i++) { $it = Get-Item -LiteralPath $q -Force -ErrorAction SilentlyContinue; if (-not $it -or ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true; break }; $q = Split-Path -Parent $q }
+        if ((Test-Path -LiteralPath (Join-Path $r "FastmediaAssistenza")) -and ((Get-Item -LiteralPath (Join-Path $r "FastmediaAssistenza") -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true }
+        if ($sospetto) { Scrivi "Salto $da (collegamento inatteso)"; continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $r "FastmediaAssistenza"))) { [void]$fmCreati.Add((Join-Path $r "FastmediaAssistenza")) }
+        New-Item -ItemType Directory -Force -Path $a | Out-Null
+        Get-ChildItem -LiteralPath $da -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RustDesk*' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object {
+          Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $a ($_.Name -replace '^RustDesk', 'FastmediaAssistenza')) -Force }
+      }
+    }
+    Scrivi "Installo FastmediaAssistenza..."
+    # come per RustDesk: niente -Wait (aspetterebbe anche il «--tray» lasciato aperto); si aspetta che non resti nessun
+    # processo «--silent-install» (al massimo 3 minuti)
+    $inst = Start-Process -FilePath $setupFm -ArgumentList "--silent-install" -PassThru
+    for ($i = 0; $i -lt 90; $i++) {
+      Start-Sleep -Seconds 2
+      if (-not $inst.HasExited) { continue }
+      $ancora = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'FastmediaAssistenza%'" -ErrorAction SilentlyContinue | Where-Object { "$($_.CommandLine)" -match '--silent-install' })
+      if (-not $ancora.Count -and (Test-Path -LiteralPath $fmExe) -and ((Get-Service -Name FastmediaAssistenza -ErrorAction SilentlyContinue) -or $i -ge 10)) { break }
+    }
+    if (-not (Test-Path -LiteralPath $fmExe)) {
+      if ($migra) { Rimetti-Ufficiale }
+      Scrivi "Installazione di FastmediaAssistenza non riuscita$(if ($migra) { ': RustDesk resta com''era' })."
+      exit 1603
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $segnoRel) | Out-Null
+    [IO.File]::WriteAllText($segnoRel, $marchioRel)
+  } elseif ($togliUfficiale) {
+    # FastmediaAssistenza c'e' gia' e c'e' anche RustDesk: RustDesk fermo subito (stesso ID), tolto alla fine
+    Stop-Service -Name RustDesk -Force -ErrorAction SilentlyContinue
+    try { Set-Service -Name RustDesk -StartupType Disabled -ErrorAction Stop } catch {}
+    Get-Process -Name rustdesk -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  }
+}
+if ($conMarchio) {
+  $installatoOra = [bool]($marchioRel -and $relInst -ne $marchioRel)
+  # alla disinstallazione si toglie FastmediaAssistenza solo se prima sul PC non c'era nessun programma di assistenza
+  if ($installatoOra -and -not $cerafm -and (Test-Path -LiteralPath $exe)) { [IO.File]::WriteAllText((Join-Path $stato "fastmediaassistenza-da-msi.txt"), $marchioRel) }
+}
+if (-not $conMarchio) {
+$cera = Test-Path -LiteralPath $exe   # RustDesk c'era gia' prima di questo MSI (anche con la versione del file vuota)
+$installata = ""
+if (Test-Path -LiteralPath $exe) { $installata = "$((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)" }
+$vecchia = $true
+try { $vecchia = ([version](($installata -replace '[^0-9.].*$', ''))) -lt [version]$ver } catch {}
+$installatoOra = $false
+if ($vecchia) {
+  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "78A4181F1D97E61F763679E48D5FD80DEA019B66894CB5B77C94EF6D2BD148C5") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
+  Scrivi "Installo RustDesk $ver (prima: '$installata')"
+  $inst = Start-Process -FilePath $setup -ArgumentList "--silent-install" -PassThru
+  for ($i = 0; $i -lt 90; $i++) {
+    Start-Sleep -Seconds 2
+    if (-not $inst.HasExited) { continue }
+    $ancora = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'rustdesk%'" -ErrorAction SilentlyContinue | Where-Object { "$($_.CommandLine)" -match '--silent-install' })
+    if (-not $ancora.Count -and (Test-Path $exe) -and ((Get-Service -Name RustDesk -ErrorAction SilentlyContinue) -or $i -ge 10)) { break }
+  }
+  if (-not (Test-Path $exe)) { Scrivi "installazione di RustDesk non riuscita"; exit 1603 }
+  $installatoOra = $true
+  # il segno solo se RustDesk adesso e' davvero la versione nuova: sopra un RustDesk installato con l'MSI ufficiale
+  # l'installazione rifiuta di partire, e alla disinstallazione non si deve togliere il programma del cliente (10/12/2026)
+  $ora = "$((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)"
+  $aggiornato = $false
+  try { $aggiornato = ([version](($ora -replace '[^0-9.].*$', ''))) -ge [version]$ver } catch {}
+  # Decisione 52: il segno solo se prima RustDesk non c'era (un RustDesk del cliente, anche aggiornato da noi, resta);
+  # un segno gia' scritto da un'installazione precedente di questo MSI resta com'e'
+  if ($aggiornato -and -not $cera) { [IO.File]::WriteAllText((Join-Path $stato "rustdesk-da-msi.txt"), $ver) }   # alla disinstallazione si toglie solo questo
+  if (-not $aggiornato) { Scrivi "RustDesk non si e' aggiornato (forse installato con un pacchetto MSI): resta la versione $ora" }
+}
+}
+# 10/12/2026 (Salute2000): rustdesk.exe senza il servizio di Windows ("servizio fermato" nelle impostazioni di RustDesk lo
+# cancella; la password non si salverebbe): lo si crea come fa RustDesk, senza reinstallare (niente cambi di versione,
+# niente msiexec che a ogni avvio rifiuterebbe un RustDesk installato col suo .exe o piu' nuovo)
+if ((Test-Path -LiteralPath $exe) -and -not (Get-Service -Name $svcName -ErrorAction SilentlyContinue)) {
+  Scrivi "$app senza il suo servizio di Windows: lo creo"
+  try {
+    New-Service -Name $svcName -BinaryPathName "`"$exe`" --service" -DisplayName "$app Service" -StartupType Automatic | Out-Null
+    Start-Service -Name $svcName
+  } catch { Scrivi "servizio $app non creato: $($_.Exception.Message)" }
+}
+for ($i = 0; $i -lt 30; $i++) { $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue; if ($svc -and $svc.Status -eq "Running") { break }; Start-Sleep -Seconds 2 }
+if (-not (Get-Service -Name $svcName -ErrorAction SilentlyContinue)) { Scrivi "servizio $app assente anche dopo l'installazione: la password non si potra' salvare" }
+$segnoCfg = Join-Path $stato "configurazione-sede.txt"
+$fatta = ""; if (Test-Path -LiteralPath $segnoCfg) { $fatta = (Get-Content -LiteralPath $segnoCfg -Raw).Trim() }
+if ($installatoOra -or $fatta -ne $cfg) {
+  Scrivi "Collego il programma alla sede Sede Comando 59"
+  & $exe --config $cfg | Out-Null
+  Start-Sleep -Seconds 2
+  Restart-Service -Name $svcName -ErrorAction SilentlyContinue
+  [IO.File]::WriteAllText($segnoCfg, $cfg)
+}
+# lavoro 59: dopo il passaggio da RustDesk l'ID deve essere lo stesso; poi via il RustDesk ufficiale
+$id = ""
+for ($i = 0; $i -lt 15 -and -not $id; $i++) { $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if (-not $id) { Start-Sleep -Seconds 2 } }
+if ($idVecchio -and $id -ne $idVecchio) {
+  Scrivi "Dopo il passaggio a FastmediaAssistenza l'ID non e' piu' quello di prima ($idVecchio, ora $id): rimetto RustDesk com'era. Avvisa Fastmedia."
+  Rimetti-Ufficiale
+  exit 1603
+}
+if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
+  Scrivi "Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)"
+  try { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) } catch {}
+  for ($i = 0; $i -lt 30 -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
+  if (Get-Service -Name RustDesk -ErrorAction SilentlyContinue) { Scrivi "RustDesk non si e' disinstallato: resta fermo e disattivato" }
+  Start-Service -Name $svcName -ErrorAction SilentlyContinue
+}
+$codice = "CODICEprova59abcdefgh"
+if ($codice) {
+  # accesso diretto (password per PC, rubrica) e, se acceso in console per questo cliente, il controllo giornaliero:
+  # lo fa il comando della sede, in un blocco a parte (le sue variabili e i suoi return restano li'). Se la rete non c'e'
+  # l'MSI resta installato: si rilancia l'MSI (riparazione) o il comando dalla console.
+  Scrivi "Attivo l'accesso diretto dei tecnici"
+  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
+}
+# Simone, 11/12/2026: collegamenti col nome e l'icona di Fastmedia sul desktop e nel menu Start (il programma resta il
+# RustDesk ufficiale; cambia solo quello che il cliente vede dove clicca) e, per i clienti, «Fastmedia Hub».
+try {
+  $fmIco = "$PSScriptRoot\fastmedia.ico"
+  
+  $fmSh = New-Object -ComObject WScript.Shell
+  $fmMenu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"
+  foreach ($fmDir in @($fmMenu, (Join-Path $env:PUBLIC "Desktop"))) {
+    if (-not (Test-Path -LiteralPath $fmDir)) { continue }
+    if ("$app" -eq "FastmediaAssistenza") {
+      # lavoro 59: il programma col marchio ha gia' i suoi collegamenti col logo; via quello che puntava a RustDesk
+      Remove-Item -LiteralPath (Join-Path $fmDir "Fastmedia Assistenza.lnk") -Force -ErrorAction SilentlyContinue
+      continue
+    }
+    $fmL = $fmSh.CreateShortcut((Join-Path $fmDir "Fastmedia Assistenza.lnk"))
+    $fmL.TargetPath = $exe; $fmL.WorkingDirectory = (Split-Path -Parent $exe)
+    $fmL.Description = "Assistenza remota Fastmedia (RustDesk)"
+    if (Test-Path -LiteralPath $fmIco) { $fmL.IconLocation = "$fmIco,0" }
+    $fmL.Save()
+  }
+  # il collegamento «RustDesk» sul desktop di tutti: al suo posto c'e' quello Fastmedia (nel menu Start resta)
+  Remove-Item -LiteralPath (Join-Path $env:PUBLIC "Desktop\RustDesk.lnk") -Force -ErrorAction SilentlyContinue
+  if ($true) {
+    $fmT = "[InternetShortcut]`r`nURL=https://hub.fastmedia.it/`r`n"
+    if (Test-Path -LiteralPath $fmIco) { $fmT += "IconFile=$fmIco`r`nIconIndex=0`r`n" }
+    [IO.File]::WriteAllText((Join-Path $fmMenu "Fastmedia Hub.url"), $fmT)
+  }
+} catch { Scrivi "collegamenti Fastmedia non creati: $($_.Exception.Message)" }
+$id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''
+Scrivi "Fatto. ID di questo computer: $id"
+exit 0

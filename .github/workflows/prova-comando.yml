@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [migrazione, nuovo]
+        caso: [migrazione, nuovo, msi-migrazione, msi-nuovo]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Comando

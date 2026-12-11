@@ -19,6 +19,11 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
 
     def do_GET(self):
+        # l'MSI scarica il comando della sede da /w/<codice>
+        if self.path.startswith("/w/"):
+            b = open("prove/comando-acceso.ps1", "rb").read()
+            self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.send_header("Content-Length", str(len(b)))
+            self.end_headers(); self.wfile.write(b); return
         self.send_response(404); self.end_headers()
 
     def log_message(self, *a):
