@@ -1,0 +1,26 @@
+# Prova su un Windows vero (runner di GitHub) della migrazione RustDesk -> FastmediaAssistenza con lo stesso ID (lavoro 59).
+name: Prova migrazione
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release di FastmediaAssistenza da provare"
+        required: true
+        default: "v1.5.3-fm2"
+      impronta:
+        description: "SHA-256 di FastmediaAssistenza.exe di quella release"
+        required: true
+        default: "9e2bbe8a5b4833df36ebf0522eb5ebe3280b260634f549d1b8862b1b918a4a33"
+permissions:
+  contents: read
+jobs:
+  prova:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Migrazione
+        shell: pwsh
+        env:
+          RELEASE: ${{ inputs.release }}
+          SHA_FM: ${{ inputs.impronta }}
+        run: ./prove/migrazione.ps1
