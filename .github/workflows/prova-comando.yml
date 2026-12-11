@@ -2,6 +2,10 @@
 name: Prova comando
 on:
   workflow_dispatch:
+    inputs:
+      casi:
+        description: "Casi da provare (JSON)"
+        default: '["migrazione", "nuovo", "msi-migrazione", "msi-nuovo"]'
 permissions:
   contents: read
 jobs:
@@ -10,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [migrazione, nuovo, msi-migrazione, msi-nuovo]
+        caso: ${{ fromJSON(inputs.casi) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Comando
