@@ -87,11 +87,6 @@ jobs:
           name: bridge-artifact
           path: ./
 
-      - name: ImageMagick
-        run: |
-          choco install -y imagemagick.app --no-progress
-          Get-ChildItem -Path "${env:ProgramFiles}" | % { $_.FullName } | Select-String -Pattern "[\/\\]ImageMagick[^\/\\]*$" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
-
       - name: Correzione flutter_gpu_texture_renderer
         shell: bash
         run: |
@@ -188,6 +183,7 @@ jobs:
         with:
           channel: "stable"
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
 
       - name: Motore Flutter di RustDesk
         run: |
@@ -230,6 +226,14 @@ jobs:
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; cat "$f"; done
             exit 1
           fi
+
+      - name: ImageMagick
+        shell: pwsh
+        run: |
+          choco install -y imagemagick.app --no-progress
+          $d = Get-ChildItem -Path "$env:ProgramFiles" -Directory -Filter "ImageMagick*" | Select-Object -First 1
+          if (-not $d) { throw "ImageMagick non trovato" }
+          Add-Content -Path $env:GITHUB_PATH -Value $d.FullName -Encoding utf8
 
       - name: Icone Fastmedia
         shell: pwsh
