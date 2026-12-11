@@ -366,3 +366,29 @@ jobs:
           path: Uscita/*
           if-no-files-found: error
           retention-days: 30
+
+  # Con un'etichetta v<versione RustDesk>-fm<N> (es. v1.5.3-fm1) i file vanno in una release pubblica: da lì li
+  # scaricano la console e le sedi, controllando l'impronta SHA-256 scritta nel repository principale.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: windows-*
+          merge-multiple: true
+          path: uscita
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          cd uscita
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "FastmediaAssistenza $TAG" \
+            --notes "RustDesk ${TAG#v} col marchio Fastmedia (non firmato). Impronte in SHA256SUMS.txt. Codice: tag ufficiale di rustdesk/rustdesk e i workflow di questo repository (licenza AGPL-3.0)." \
+            FastmediaAssistenza.exe FastmediaAssistenza.msi SHA256SUMS.txt
