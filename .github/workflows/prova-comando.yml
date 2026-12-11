@@ -17,4 +17,5 @@ jobs:
         shell: powershell
         env:
           CASO: ${{ matrix.caso }}
+          SHA_FM: 9e2bbe8a5b4833df36ebf0522eb5ebe3280b260634f549d1b8862b1b918a4a33
         run: ./prove/comando.ps1

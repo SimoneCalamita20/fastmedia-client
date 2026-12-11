@@ -8,6 +8,12 @@ function Leggi-Id($exe) { for ($i = 0; $i -lt 20; $i++) { $id = ((& $exe --get-i
 function Ricevuti { @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -like '*/registra' }) }
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"; $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
 Remove-Item ricevuti.jsonl -ErrorAction SilentlyContinue
+# il comando arriva da una console di prova (programma finto): qui si mette l'impronta vera della release
+foreach ($f in @("prove/comando-acceso.ps1", "prove/comando-spento.ps1")) {
+  $t = [IO.File]::ReadAllText((Resolve-Path $f)) -replace "\`$marchioSha = '[0-9A-F]{64}'", "`$marchioSha = '$($env:SHA_FM.ToUpper())'"
+  [IO.File]::WriteAllText((Join-Path (Get-Location) $f), $t)
+}
+Esito "impronta vera nel comando" ((Get-Content -Raw prove/comando-acceso.ps1) -match [regex]::Escape($env:SHA_FM.ToUpper()))
 $console = Start-Process -FilePath python -ArgumentList "prove/console-finta.py" -PassThru -NoNewWindow
 Start-Sleep 3
 $idVecchio = ""
