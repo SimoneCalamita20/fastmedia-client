@@ -178,12 +178,24 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # Installato a mano: subosito/flutter-action usa «unzip», che sui runner Windows di GitHub non c'è più.
       - name: Flutter
-        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          architecture: x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "C:\hostedtoolcache\windows\flutter"
+          $dest = "$base\stable-${{ env.FLUTTER_VERSION }}-x64"
+          $zip = "$env:RUNNER_TEMP\flutter.zip"
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_${{ env.FLUTTER_VERSION }}-stable.zip" -OutFile $zip
+          New-Item -ItemType Directory -Force -Path "$base\_tmp" | Out-Null
+          & "C:\Program Files\7-Zip\7z.exe" x $zip "-o$base\_tmp" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z: errore $LASTEXITCODE" }
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          Move-Item "$base\_tmp\flutter" $dest
+          Remove-Item -Recurse -Force "$base\_tmp", $zip
+          Add-Content -Path $env:GITHUB_PATH -Value "$dest\bin" -Encoding utf8
+          Add-Content -Path $env:GITHUB_ENV -Value "FLUTTER_ROOT=$dest" -Encoding utf8
+          & "$dest\bin\flutter.bat" --version
 
       - name: Motore Flutter di RustDesk
         run: |
