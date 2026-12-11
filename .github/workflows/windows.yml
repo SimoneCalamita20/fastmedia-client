@@ -8,8 +8,12 @@ name: Windows
 run-name: Windows ${{ github.sha }}
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+    inputs:
+      release:
+        description: "Etichetta della release da pubblicare (es. v1.5.3-fm2); vuoto = solo compilazione da provare"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -367,10 +371,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Con un'etichetta v<versione RustDesk>-fm<N> (es. v1.5.3-fm1) i file vanno in una release pubblica: da lì li
-  # scaricano la console e le sedi, controllando l'impronta SHA-256 scritta nel repository principale.
+  # Con «release» (es. v1.5.3-fm2) i file vanno in una release pubblica: da lì li scaricano la console e le sedi,
+  # controllando l'impronta SHA-256 scritta nel repository principale. Meglio però pubblicare i file già provati:
+  # gh release create <etichetta> --target <commit> FastmediaAssistenza.exe FastmediaAssistenza.msi SHA256SUMS.txt
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.release != ''
     needs: windows
     runs-on: ubuntu-24.04
     permissions:
@@ -384,11 +389,12 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release }}
         run: |
           set -e
           cd uscita
           sha256sum -c SHA256SUMS.txt
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "FastmediaAssistenza $TAG" \
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-fm[0-9]+$ ]] || { echo "::error::etichetta non valida: $TAG"; exit 1; }
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "FastmediaAssistenza $TAG" \
             --notes "RustDesk ${TAG#v} col marchio Fastmedia (non firmato). Impronte in SHA256SUMS.txt. Codice: tag ufficiale di rustdesk/rustdesk e i workflow di questo repository (licenza AGPL-3.0)." \
             FastmediaAssistenza.exe FastmediaAssistenza.msi SHA256SUMS.txt
