@@ -1,0 +1,15 @@
+{
+  "_nota": "Impostazioni del programma col marchio. Niente segreti qui: il repository è pubblico. La chiave è quella PUBBLICA della sede (la stessa che c'è nel nome del file della pagina download).",
+  "versione_rustdesk": "1.5.3",
+  "nome": "FastmediaAssistenza",
+  "azienda": "Fastmedia srl",
+  "sito": "https://www.fastmedia.it",
+  "pagina_download": "https://support.fastmedia.it",
+  "server": "rustdesk.fastmedia.it",
+  "chiave": "9qy3Bp31d6iX0HeSnYKLtrLy9hZ0YVmU9Pr8OVnKxxc=",
+  "api": "https://rustdesk.fastmedia.it",
+  "colore": "dd3621",
+  "colore_chiaro": "",
+  "colore_scuro": "",
+  "togli_avviso_nuova_versione": true
+}

@@ -1,0 +1,352 @@
+# Compilazione Windows del programma col marchio Fastmedia (Decisione 60).
+# Preso da rdgen (https://github.com/bryangerlach/rdgen, GPL-3.0, file generator-windows.yml) e cambiato:
+#  - niente server rdgen: le impostazioni sono in impostazioni.json (pubbliche) e il programma esce come
+#    artefatto della compilazione (si scarica con «gh run download»);
+#  - niente script scaricati da altri durante la compilazione: le modifiche stanno in .github/patches;
+#  - niente firma (per ora l'avviso «Windows ha protetto il PC» va bene, Decisione 60).
+name: Windows
+run-name: Windows ${{ github.sha }}
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.75"
+  SCITER_RUST_VERSION: "1.75"
+  LLVM_VERSION: "15.0.6"
+  FLUTTER_VERSION: "3.24.5"
+  VCPKG_BINARY_SOURCES: "clear"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+
+jobs:
+  impostazioni:
+    runs-on: ubuntu-24.04
+    outputs:
+      versione: ${{ steps.v.outputs.versione }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - id: v
+        run: |
+          python3 script/prepara.py > /dev/null
+          v=$(python3 -c 'import json;print(json.load(open("impostazioni.json"))["versione_rustdesk"])')
+          grep -q "third-party-RustDeskTempTopMostWindow.yml@$v\$" .github/workflows/windows.yml || { echo "::error::in windows.yml il tag di TopMostWindow non è $v"; exit 1; }
+          echo "versione=$v" >> $GITHUB_OUTPUT
+
+  bridge:
+    needs: impostazioni
+    uses: ./.github/workflows/bridge.yml
+    with:
+      version: ${{ needs.impostazioni.outputs.versione }}
+
+  # Il tag qui deve essere uguale a versione_rustdesk di impostazioni.json (lo controlla il job «impostazioni»).
+  topmost:
+    needs: impostazioni
+    uses: rustdesk/rustdesk/.github/workflows/third-party-RustDeskTempTopMostWindow.yml@1.5.3
+    with:
+      upload-artifact: true
+      target: windows-2022
+      configuration: Release
+      platform: x64
+      target_version: Windows10
+
+  windows:
+    name: Compila Windows
+    needs: [impostazioni, bridge, topmost]
+    runs-on: windows-2022
+    steps:
+      - name: Codice di RustDesk (tag ufficiale)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: refs/tags/${{ needs.impostazioni.outputs.versione }}
+          submodules: recursive
+
+      - name: Repository fastmedia-client
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: fm
+
+      - name: Impostazioni
+        shell: bash
+        run: python3 fm/script/prepara.py
+
+      - name: Variabili della cache
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: File del bridge
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: ImageMagick
+        run: |
+          choco install -y imagemagick.app --no-progress
+          Get-ChildItem -Path "${env:ProgramFiles}" | % { $_.FullName } | Select-String -Pattern "[\/\\]ImageMagick[^\/\\]*$" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
+
+      - name: Correzione flutter_gpu_texture_renderer
+        shell: bash
+        run: |
+          sed -i -e 's|2ded7f146437a761ffe6981e2f742038f85ca68d|08a471bb8ceccdd50483c81cdfa8b81b07b14b87|' ./flutter/pubspec.lock
+          sed -i -e 's|2ded7f146437a761ffe6981e2f742038f85ca68d|08a471bb8ceccdd50483c81cdfa8b81b07b14b87|' ./flutter/pubspec.yaml
+
+      - name: Nome del programma
+        shell: bash
+        run: |
+          set -e
+          n='${{ env.appname }}'
+          sed -i -e "s|description = \"RustDesk Remote Desktop\"|description = \"$n\"|" ./Cargo.toml ./libs/portable/Cargo.toml
+          sed -i -e "s|ProductName = \"RustDesk\"|ProductName = \"$n\"|" ./Cargo.toml ./libs/portable/Cargo.toml
+          sed -i -e "s|FileDescription = \"RustDesk Remote Desktop\"|FileDescription = \"$n\"|" ./Cargo.toml ./libs/portable/Cargo.toml
+          sed -i -e "s|OriginalFilename = \"rustdesk.exe\"|OriginalFilename = \"$n.exe\"|" ./Cargo.toml ./libs/portable/Cargo.toml
+          sed -i -e "s|const APP_PREFIX: \&str = \"rustdesk\";|const APP_PREFIX: \&str = \"$n\";|" ./libs/portable/src/main.rs
+          grep -q "APP_PREFIX: &str = \"$n\"" ./libs/portable/src/main.rs
+          sed -i -e "s|\"RustDesk Remote Desktop\"|\"$n\"|" ./flutter/windows/runner/Runner.rc
+          sed -i -e "s|VALUE \"InternalName\", \"rustdesk\" \"\\\\0\"|VALUE \"InternalName\", \"$n\" \"\\\\0\"|" ./flutter/windows/runner/Runner.rc
+          sed -i -e "s|\"rustdesk.exe\"|\"$n.exe\"|" ./flutter/windows/runner/Runner.rc
+          sed -i -e "s|\"RustDesk\"|\"$n\"|" ./flutter/windows/runner/Runner.rc
+          find ./src/lang -name "*.rs" -exec sed -i -e "s|RustDesk|$n|" {} \;
+
+      - name: Nome dell'azienda (chi distribuisce; il copyright di RustDesk resta)
+        shell: bash
+        run: |
+          set -e
+          c='${{ env.compname }}'
+          sed -i -e "s|VALUE \"CompanyName\", \"Purslane Tech Pte. Ltd.\"|VALUE \"CompanyName\", \"$c\"|" ./flutter/windows/runner/Runner.rc
+          grep -q "CompanyName\", \"$c\"" ./flutter/windows/runner/Runner.rc
+          sed -i -e "s|default=\"Purslane Tech Pte. Ltd.\",|default=\"$c\",|" ./res/msi/preprocess.py
+          grep -q "default=\"$c\"," ./res/msi/preprocess.py
+          # testo mostrato dall'installazione .msi: il nostro (licenza AGPL, codice sorgente), non l'informativa di Purslane
+          cp fm/marchio/Licenza.rtf ./res/msi/Package/License.rtf
+
+      - name: Link del sito e della pagina download
+        shell: bash
+        run: |
+          u='${{ env.urlLink }}'; d='${{ env.downloadLink }}'
+          sed -i -e "s|Homepage: https://rustdesk.com|Homepage: $u|" ./build.py
+          sed -i -e "s|launchUrl(Uri.parse('https://rustdesk.com'));|launchUrl(Uri.parse('$u'));|" ./flutter/lib/common.dart
+          sed -i -e "s|launchUrlString('https://rustdesk.com');|launchUrlString('$u');|" ./flutter/lib/desktop/pages/desktop_setting_page.dart
+          sed -i -e "s|launchUrlString('https://rustdesk.com/privacy.html')|launchUrlString('$u')|" ./flutter/lib/desktop/pages/desktop_setting_page.dart
+          sed -i -e "s|https://rustdesk.com/privacy.html|$u|" ./flutter/lib/desktop/pages/install_page.dart
+          sed -i -e "s|https://rustdesk.com/download|$d|" ./flutter/lib/desktop/pages/desktop_home_page.dart ./src/ui/index.tis
+          sed -i -e "s|&download_url|\"$d\"|" ./src/updater.rs
+          sed -i -e "s|\$downloadUrl/\$downloadFile|$d|" ./flutter/lib/desktop/widgets/update_progress.dart
+
+      - name: Server, chiave e API della sede
+        shell: bash
+        env:
+          SERVER_DOMAIN: ${{ env.server }}
+          SERVER_KEY: ${{ env.key }}
+          API_SERVER: ${{ env.apiServer }}
+        run: |
+          set -e
+          sed -i -e "s|rs-ny.rustdesk.com|$SERVER_DOMAIN|" ./libs/hbb_common/src/config.rs
+          sed -i -e "s|OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=|$SERVER_KEY|" ./libs/hbb_common/src/config.rs
+          sed -i -e "s|https://admin.rustdesk.com|$API_SERVER|" ./src/common.rs
+          grep -q "$SERVER_DOMAIN" ./libs/hbb_common/src/config.rs
+          grep -qF "$SERVER_KEY" ./libs/hbb_common/src/config.rs
+          grep -qF "$API_SERVER" ./src/common.rs
+
+      - name: custom_.txt senza firma, niente suggerimento «imposta il server»
+        shell: bash
+        run: |
+          set -e
+          python fm/.github/patches/allowCustom.py
+          git apply fm/.github/patches/removeSetupServerTip.diff
+
+      - name: Colori Fastmedia
+        shell: bash
+        run: python fm/.github/patches/themeColors.py
+
+      - name: Niente avviso «nuova versione» (gli aggiornamenti li diamo noi)
+        if: env.removeNewVersionNotif == 'true'
+        shell: bash
+        run: |
+          sed -i -e 's|updateUrl.isNotEmpty|false|' ./flutter/lib/desktop/pages/desktop_home_page.dart
+
+      - name: Logo (chiaro e scuro) nella finestra
+        shell: bash
+        run: |
+          cp fm/marchio/logo_light.png ./flutter/assets/logo_light.png
+          cp fm/marchio/logo_dark.png ./flutter/assets/logo_dark.png
+
+      - name: LLVM e Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Flutter
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Motore Flutter di RustDesk
+        run: |
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+      - name: Correzione di Flutter
+        shell: bash
+        run: |
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.SCITER_RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: windows-2022
+
+      - name: vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Librerie di vcpkg
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        shell: bash
+        run: |
+          if ! $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; cat "$f"; done
+            exit 1
+          fi
+
+      - name: Icone Fastmedia
+        shell: pwsh
+        run: |
+          Copy-Item -Force fm/marchio/icona.png ./res/icon.png
+          magick ./res/icon.png -background none -alpha on PNG32:./res/icon.rgba.png
+          Move-Item -Force ./res/icon.rgba.png ./res/icon.png
+          magick ./res/mac-icon.png -background none -alpha on PNG32:./res/mac-icon.rgba.png
+          Move-Item -Force ./res/mac-icon.rgba.png ./res/mac-icon.png
+          magick ./res/icon.png -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 ./res/icon.ico
+          magick ./res/icon.png -resize 32x32 ./res/tray-icon.ico
+          magick ./res/icon.png -resize 32x32 ./res/32x32.png
+          magick ./res/icon.png -resize 64x64 ./res/64x64.png
+          magick ./res/icon.png -resize 128x128 ./res/128x128.png
+          magick ./res/icon.png -resize 256x256 ./res/128x128@2x.png
+
+      - name: Icone di Flutter
+        run: |
+          cd ./flutter
+          flutter pub get
+          flutter pub run flutter_launcher_icons
+          cp ../res/icon.ico ./windows/runner/resources/app_icon.ico
+          cd ..
+
+      - name: Compila RustDesk
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+
+          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          Expand-Archive usbmmidd_v2.zip -DestinationPath . -Force
+          Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+          mv -Force .\usbmmidd_v2 ./rustdesk
+
+          try {
+            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
+            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
+            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/sha256sums -OutFile sha256sums
+            $checksum_driver = (Select-String -Path .\sha256sums -Pattern '^([a-fA-F0-9]{64}) \*rustdesk_printer_driver_v4-1.4\.zip$').Matches.Groups[1].Value
+            $downloadsum_driver = Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256
+            $checksum_adapter = (Select-String -Path .\sha256sums -Pattern '^([a-fA-F0-9]{64}) \*printer_driver_adapter\.zip$').Matches.Groups[1].Value
+            $downloadsum_adapter = Get-FileHash -Path printer_driver_adapter.zip -Algorithm SHA256
+            if ($checksum_driver -eq $downloadsum_driver.Hash -and $checksum_adapter -eq $downloadsum_adapter.Hash) {
+                Expand-Archive rustdesk_printer_driver_v4-1.4.zip -DestinationPath .
+                mkdir ./rustdesk/drivers
+                mv -Force .\rustdesk_printer_driver_v4-1.4 ./rustdesk/drivers/RustDeskPrinterDriver
+                Expand-Archive printer_driver_adapter.zip -DestinationPath .
+                mv -Force .\printer_driver_adapter.dll ./rustdesk
+            } else {
+                Write-Output "Driver della stampante: impronte diverse, non messo."
+            }
+          } catch {
+              Write-Host "Driver della stampante non scaricato."
+          }
+
+      - name: Icona e logo dentro il programma
+        shell: pwsh
+        run: |
+          magick ./res/icon.png ./rustdesk/data/flutter_assets/assets/icon.svg
+          magick ./res/icon.png -resize 48x48 ./rustdesk/data/flutter_assets/assets/icon.png
+          Copy-Item -Force ./res/icon.ico ./rustdesk/data/flutter_assets/assets/icon.ico
+          Copy-Item -Force fm/marchio/logo_light.png ./rustdesk/data/flutter_assets/assets/logo_light.png
+          Copy-Item -Force fm/marchio/logo_dark.png ./rustdesk/data/flutter_assets/assets/logo_dark.png
+
+      - name: Runner.res
+        shell: bash
+        run: |
+          runner_res=$(find . -name "Runner.res" | head -1)
+          test -n "$runner_res"
+          cp "$runner_res" ./libs/portable/Runner.res
+
+      - name: DLL TopMostWindow
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: topmostwindow-artifacts-x64
+          path: "./rustdesk"
+
+      - name: custom_.txt (nome del programma)
+        shell: bash
+        run: echo -n "${{ env.custom }}" > ./rustdesk/custom_.txt
+
+      - name: Programma (.exe che si estrae da solo)
+        shell: bash
+        run: |
+          set -e
+          mv "./rustdesk/rustdesk.exe" "./rustdesk/${{ env.appname }}.exe"
+          sed -i '/dpiAware/d' res/manifest.xml
+          pushd ./libs/portable
+          pip3 install -r requirements.txt
+          python3 ./generate.py -f ../../rustdesk/ -o . -e "../../rustdesk/${{ env.appname }}.exe"
+          popd
+          mkdir -p ./Uscita
+          mv ./target/release/rustdesk-portable-packer.exe "./Uscita/${{ env.filename }}.exe"
+
+      - name: MSBuild
+        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
+
+      - name: Pacchetto .msi
+        run: |
+          pushd ./res/msi
+          python preprocess.py --app-name "${{ env.appname }}" --arp -d ../../rustdesk
+          nuget restore msi.sln
+          msbuild msi.sln -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
+          mv ./Package/bin/x64/Release/en-us/Package.msi "../../Uscita/${{ env.filename }}.msi"
+          popd
+
+      - name: Impronte SHA-256
+        shell: bash
+        run: |
+          cd Uscita
+          sha256sum *.exe *.msi | tee SHA256SUMS.txt
+
+      - name: Artefatto
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-${{ env.appname }}-${{ env.VERSION }}
+          path: Uscita/*
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,29 @@
+# FastmediaAssistenza
+
+Programma di assistenza remota di **Fastmedia srl** (Ancona). È **RustDesk** (© Purslane Tech Pte. Ltd., licenza
+[AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)) compilato dal codice ufficiale, con nome, icona, logo, colori e
+server predefinito di Fastmedia. Il marchio RustDesk resta dei suoi proprietari.
+
+Questo repository contiene **solo** il modo di compilarlo: il codice è quello del tag ufficiale di
+[rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) indicato in `impostazioni.json`, e le modifiche sono tutte nei
+passi di `.github/workflows/` e in `.github/patches/`. Il modo di compilare viene da
+[rdgen](https://github.com/bryangerlach/rdgen) (GPL-3.0, vedi `LICENSE`), senza il suo server.
+
+## Come si compila
+
+1. Cambiare se serve `impostazioni.json` (nessun segreto: la chiave è quella **pubblica** della sede).
+2. GitHub → Actions → **Windows** → *Run workflow* (oppure `gh workflow run windows.yml -R SimoneCalamita20/fastmedia-client`).
+3. Dopo circa un'ora: `gh run download <numero> -R SimoneCalamita20/fastmedia-client` scarica
+   `FastmediaAssistenza.exe`, `FastmediaAssistenza.msi` e `SHA256SUMS.txt`.
+
+Il programma **non è firmato**: Windows mostra «Windows ha protetto il PC» → *Ulteriori informazioni* → *Esegui comunque*.
+
+## Cosa cambia rispetto a RustDesk
+
+- Nome interno `FastmediaAssistenza`: servizio di Windows, cartelle e file di configurazione hanno questo nome (un PC che
+  passa da RustDesk a FastmediaAssistenza prende un ID nuovo, se non si copia la configurazione).
+- Server predefinito della sede Fastmedia; come in RustDesk, il nome del file
+  (`FastmediaAssistenza-licensed-<config>.exe`) e `--config` scelgono un altro server.
+- `custom_.txt` (impostazioni del programma) letto senza firma, come in rdgen.
+- Nessun avviso «nuova versione» di RustDesk: gli aggiornamenti li distribuisce Fastmedia.
+- Colori, icona e logo Fastmedia; testo dell'installazione .msi nostro (`marchio/Licenza.rtf`).
