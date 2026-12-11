@@ -22,7 +22,9 @@ $segnoFm = Join-Path $env:ProgramData "Fastmedia\fastmediaassistenza-da-msi.txt"
 if ((Test-Path -LiteralPath $segnoFm) -and (Test-Path -LiteralPath $fmExe)) {
   $p = Start-Process -FilePath $fmExe -ArgumentList "--uninstall" -PassThru
   $null = $p.WaitForExit(120000)
-  Scrivi "FastmediaAssistenza disinstallato"
+  # «--uninstall» lancia la disinstallazione ed esce: il programma sparisce dopo (prima toglie la stampante remota)
+  for ($i = 0; $i -lt 90 -and (Test-Path -LiteralPath $fmExe); $i++) { Start-Sleep -Seconds 2 }
+  if (Test-Path -LiteralPath $fmExe) { Scrivi "FastmediaAssistenza: disinstallazione avviata, non ancora finita dopo 3 minuti" } else { Scrivi "FastmediaAssistenza disinstallato" }
   Remove-Item -LiteralPath (Join-Path $env:ProgramData "Fastmedia\programma-release.txt") -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath $segnoFm -Force -ErrorAction SilentlyContinue

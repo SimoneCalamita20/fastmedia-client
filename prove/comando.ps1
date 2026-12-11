@@ -63,7 +63,7 @@ if ($env:CASO -like "msi-*") {
   Write-Host "===== disinstalla.ps1 dell'MSI ====="
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir "disinstalla.ps1")
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  | $_" }
-  for ($i = 0; $i -lt 30 -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue) -and $env:CASO -eq "msi-nuovo"; $i++) { Start-Sleep 2 }
+  for ($i = 0; $i -lt 90 -and (Test-Path $fmExe) -and $env:CASO -eq "msi-nuovo"; $i++) { Start-Sleep 2 }
   Write-Host "dopo: programma $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status), cartella: $(@(Get-ChildItem (Split-Path $fmExe) -EA SilentlyContinue | Select-Object -First 8 | ForEach-Object Name) -join ', ')"
   Write-Host "processi: $(@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Fastmedia' } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join ' || ')"
   Get-ChildItem "$env:windir\System32\config\systemprofile\AppData\Roaming\FastmediaAssistenza\log\uninstall*" -Recurse -File -EA SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Host "   $_" } }
