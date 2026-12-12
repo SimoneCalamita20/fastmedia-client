@@ -166,7 +166,7 @@ try {
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm3'; $marchioSha = 'ACD3329B92C73856FC8524599B963E451AD8DDFF821415357A642D4A1A742DD6'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = 'A0E160B5B17AD2106DEEDEE6B8F21DC66C025175150D8A5B523A04EA672FCECA'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -404,7 +404,15 @@ if ($togliUfficiale -and (-not $id -or (-not $nuovoId -and $id -ne $idVecchio)))
 }
 if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
   Write-Host "Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)"
-  try { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) } catch {}
+  # lavoro 68: se RustDesk viene dal suo MSI (anche dal nostro ZIP per GPO e Intune), «--uninstall» apre una finestra di conferma:
+  # da SYSTEM non la vede nessuno e RustDesk resta. Si toglie con msiexec in silenzio; dentro un altro MSI risponde 1618 e resta fermo
+  $msiRd = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object {
+    $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' -and $_.GetValue('WindowsInstaller') -eq 1 -and $_.GetValue('DisplayName') -eq 'RustDesk' } | ForEach-Object { $_.PSChildName })
+  try {
+    if ($msiRd.Count) {
+      foreach ($g in $msiRd) { $q = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -ArgumentList "/x $g /qn /norestart REBOOT=ReallySuppress" -PassThru; $null = $q.WaitForExit(300000) }
+    } else { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) }
+  } catch {}
   for ($i = 0; $i -lt 30 -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
   if (Get-Service -Name RustDesk -ErrorAction SilentlyContinue) { Write-Host "RustDesk non si e' disinstallato: resta fermo e disattivato" }
   Start-Service -Name $svcName -ErrorAction SilentlyContinue

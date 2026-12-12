@@ -2,6 +2,7 @@
 # CASO=migrazione: c'e' RustDesk ufficiale -> FastmediaAssistenza con lo stesso ID, RustDesk tolto.
 # CASO=system-migrazione: come migrazione, ma lanciato da SYSTEM (come fa Atera). CASO=pwsh-nuovo: come nuovo, in PowerShell 7.
 # CASO=zip: installa-fastmedia.ps1 del pacchetto per GPO e Intune, da SYSTEM, con l'MSI ufficiale di RustDesk; poi una seconda volta.
+# CASO=msi-sopra: RustDesk messo dal suo MSI ufficiale, poi l'MSI unico col marchio gia' pubblicato (3.0.3), solo programma.
 # CASO=aggiorna: dalla fm2 alla fm3 sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
 # Delle cartelle si guarda solo di chi sono e con quali permessi: nessun attacco.
 # CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
@@ -116,6 +117,21 @@ if ($env:CASO -eq "dopo-msi") {
   Esito "MSI unico pubblicato: impronta giusta" ((Impronta $m) -eq "eabd7c5cb367659b3ffc06c6b441c8f2bd4c9c2a3bce2459a0827d9381165bcd")
   $p = Start-Process msiexec.exe -ArgumentList "/i `"$m`" GENERICO=1 /qn" -PassThru -Wait
   $idVecchio = Leggi-Id $rdExe; Esito "MSI unico installato, con RustDesk" ($p.ExitCode -eq 0 -and $idVecchio.Length -ge 8) $p.ExitCode
+}
+if ($env:CASO -eq "msi-sopra") {
+  $m1 = "$env:TEMP\rustdesk-1.5.3-x86_64.msi"; $m2 = "$env:TEMP\Fastmedia-Assistenza-marchio.msi"
+  Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile $m1 -UseBasicParsing
+  Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.3/Fastmedia-Assistenza-marchio.msi" -OutFile $m2 -UseBasicParsing
+  Esito "MSI col marchio pubblicato: impronta giusta" ((Impronta $m2) -eq "458b2e802f773e16025a22be488ffd23025c337f9382fd217b76b84da05e4cc2")
+  Start-Process msiexec.exe -ArgumentList "/i `"$m1`" /qn /norestart" -Wait; $idVecchio = Leggi-Id $rdExe
+  Esito "RustDesk messo dal suo MSI" ($idVecchio.Length -ge 8) $idVecchio
+  $t0 = Get-Date; $p = Start-Process msiexec.exe -ArgumentList "/i `"$m2`" GENERICO=1 /qn" -PassThru -Wait
+  Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" | ForEach-Object { Write-Host "  | $_" }
+  $sv = Get-Service RustDesk -EA SilentlyContinue
+  Write-Host "STATO uscita $($p.ExitCode), $([int]((Get-Date) - $t0).TotalSeconds) secondi; RustDesk sul PC: $(Test-Path $rdExe), servizio $($sv.Status)/$($sv.StartType); FastmediaAssistenza: $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status)"
+  Esito "si lavora con un programma solo, con lo stesso ID" ($p.ExitCode -eq 0 -and (Get-Service FastmediaAssistenza -EA SilentlyContinue).Status -eq "Running" -and "$($sv.Status)" -ne "Running" -and (Leggi-Id $fmExe) -eq $idVecchio)
+  Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
+  if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK"; exit 0 }
 }
 if ($env:CASO -eq "profili") {
   # manca la configurazione del servizio: il server si legge dal profilo dell'utente, ma solo se il file e' davvero di quell'utente
