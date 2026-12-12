@@ -167,6 +167,14 @@ switch ($env:CASO) {
   for ($i = 0; $i -lt 150; $i++) { Start-Sleep 3; if ((Get-ScheduledTask prova).State -eq "Ready") { break } }
   Get-Content $log | ForEach-Object { Write-Host "  | $_" }
   Esito "da SYSTEM: installato, collegato, registrato" ((Get-ScheduledTaskInfo prova).LastTaskResult -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 1)
+  # lo stesso pacchetto di nuovo, sempre da SYSTEM: il blocco per chi non e' amministratore (FmSoloAdmin) non deve fermarlo
+  New-Item -ItemType Directory -Force registri | Out-Null; $ls = "$PWD\registri\system-di-nuovo.log"
+  Set-ScheduledTask prova -Action (New-ScheduledTaskAction -Execute msiexec.exe -Argument "/i `"$f`" /qn /l*v `"$ls`" FMCONSOLE=http://127.0.0.1:8800") | Out-Null
+  Start-ScheduledTask prova
+  for ($i = 0; $i -lt 150; $i++) { Start-Sleep 3; if ((Get-ScheduledTask prova).State -eq "Ready") { break } }
+  $t = "$(Get-Content -Raw $ls -EA SilentlyContinue)"
+  $t -split "`r?`n" | Select-String 'AdminUser|FmSoloAdmin|MSIUSEREALADMIN' | Select-Object -First 8 | ForEach-Object { Write-Host "  | $_" }
+  Esito "di nuovo da SYSTEM: reinstallato, il blocco per i non amministratori non lo ferma" ((Get-ScheduledTaskInfo prova).LastTaskResult -eq 0 -and $t -match 'Skipping action: FmSoloAdmin' -and $t -match 'Doing action: FmInstalla' -and (Chiave RustDesk) -eq $n.chiaveA)
 }
 default { throw "caso sconosciuto" }
 }
