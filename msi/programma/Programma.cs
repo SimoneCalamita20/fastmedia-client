@@ -552,7 +552,9 @@ namespace Fastmedia
 
         // ---------------------------------------------------------------- collegamenti (Decisione 59)
         private static readonly string Icona = Path.Combine(Sis.Stato, "fastmedia.ico");
-        private static string NomeCollegamento { get { return tecnici ? "RustDesk Fastmedia" : "Fastmedia Assistenza"; } }
+        // un nome solo per clienti e tecnici (Simone, 12/12/2026). I nomi vecchi comprendono quelli messi dall'installazione dei programmi
+        private const string NomeCollegamento = "Assistenza Fastmedia";
+        private static readonly string[] NomiVecchi = { "Fastmedia Assistenza", "RustDesk Fastmedia", FM, RD };
         private static string[] CartelleCollegamenti
         {
             get { return new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) }; }
@@ -562,16 +564,40 @@ namespace Fastmedia
         {
             try
             {
+                // il programma col marchio ha gia' il logo dentro; per RustDesk si usa la nostra icona
+                var icona = app == FM ? "" : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fastmedia.ico");
                 foreach (var d in CartelleCollegamenti.Where(Directory.Exists))
-                {
-                    var l = Path.Combine(d, NomeCollegamento + ".lnk");
-                    if (app == FM) Sis.Togli(l);   // il programma col marchio ha gia' i suoi
-                    else Collegamento.Crea(l, exe, "Assistenza remota Fastmedia (RustDesk)", Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fastmedia.ico"));
-                }
-                // al posto del collegamento «RustDesk» sul desktop di tutti c'e' quello Fastmedia (nel menu Start resta)
-                Sis.Togli(Path.Combine(CartelleCollegamenti[1], "RustDesk.lnk"));
+                    Collegamento.Crea(Path.Combine(d, NomeCollegamento + ".lnk"), exe, "Assistenza remota Fastmedia", icona);
+                TogliCollegamentiVecchi();   // solo dopo aver creato quello nuovo: se qualcosa non va ne resta comunque uno
             }
             catch (Exception e) { Sis.Scrivi("collegamenti Fastmedia non creati: " + e.Message); }
+        }
+
+        /// <summary>Deve restare un collegamento solo. «... Tray» in Esecuzione automatica non si tocca: e' l'avvio con Windows. Le
+        /// cartelle del menu Start si tolgono solo se restano vuote.</summary>
+        private static void TogliCollegamentiVecchi()
+        {
+            foreach (var n in NomiVecchi)
+            {
+                foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, n + ".lnk"));
+                var c = Path.Combine(CartelleCollegamenti[0], n);
+                if (!Directory.Exists(c)) continue;
+                Sis.Togli(Path.Combine(c, n + ".lnk"));
+                Sis.Togli(Path.Combine(c, "Uninstall " + n + ".lnk"));
+                try { if (!Directory.EnumerateFileSystemEntries(c).Any()) Directory.Delete(c); } catch (Exception) { }
+            }
+        }
+
+        /// <summary>Alla disinstallazione: via il collegamento nostro e quelli di prima. FastmediaAssistenza che resta (aveva preso il
+        /// posto del programma del cliente) tiene il suo; un RustDesk del cliente che resta riprende il nome suo.</summary>
+        private static void CollegamentiDopo(bool toltoRd, bool toltoFm)
+        {
+            TogliCollegamentiVecchi();
+            if (!toltoFm && File.Exists(FmExe)) return;
+            foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, NomeCollegamento + ".lnk"));
+            if (toltoRd || !File.Exists(RdExe)) return;
+            try { foreach (var d in CartelleCollegamenti.Where(Directory.Exists)) Collegamento.Crea(Path.Combine(d, RD + ".lnk"), RdExe, RD, ""); }
+            catch (Exception e) { Sis.Scrivi("collegamento di RustDesk non rimesso: " + e.Message); }
         }
 
         // ================================================================ disinstallazione (mai negli aggiornamenti)
@@ -587,11 +613,13 @@ namespace Fastmedia
             var daMsi = false;
             using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var k = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk")) daMsi = k != null && Convert.ToString(k.GetValue("WindowsInstaller")) == "1";
-            if (pronto && File.Exists(SegnoRd) && !daMsi && File.Exists(RdExe)) { Sis.Disinstalla(RdExe); Sis.Scrivi("RustDesk disinstallato"); }
+            bool toltoRd = false, toltoFm = false;
+            if (pronto && File.Exists(SegnoRd) && !daMsi && File.Exists(RdExe)) { toltoRd = true; Sis.Disinstalla(RdExe); Sis.Scrivi("RustDesk disinstallato"); }
             else Sis.Scrivi("RustDesk lasciato (non installato da questo MSI)");
             Sis.Togli(SegnoRd);
             if (pronto && File.Exists(SegnoFm) && File.Exists(FmExe))
             {
+                toltoFm = true;
                 Sis.Disinstalla(FmExe);
                 for (var i = 0; i < 90 && File.Exists(FmExe); i++) Sis.Pausa(2);   // finisce dopo: prima toglie la stampante remota
                 Sis.Scrivi(File.Exists(FmExe) ? "FastmediaAssistenza: disinstallazione avviata, non ancora finita dopo 3 minuti" : "FastmediaAssistenza disinstallato");
@@ -599,7 +627,7 @@ namespace Fastmedia
             }
             Sis.Togli(SegnoFm);
             Sis.Togli(SegnoConfig);
-            foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, NomeCollegamento + ".lnk"));
+            CollegamentiDopo(toltoRd, toltoFm);
             using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             {
                 var vuota = false;

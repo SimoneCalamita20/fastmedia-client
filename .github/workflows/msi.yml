@@ -5,14 +5,24 @@ on:
   workflow_dispatch:
   push:
     branches: [msi-unico, finestra]
-    paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", ".github/workflows/msi.yml"]
+    paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
+  actions: read   # per l'artefatto del programma col marchio, finche' non e' in una release
 jobs:
   costruisci:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Programma col marchio non ancora pubblicato, dall'artefatto della sua compilazione
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # l'impronta la controlla costruisci.sh, come per i file presi dalle release
+          read -r giro file da < <(python3 -c 'import json; m=json.load(open("msi/pacchetti.json"))["marchio"]; print(m["giro"], m["file"], m["da"])')
+          if curl -fsSIL -o /dev/null "$da"; then echo "c'e' la release: $da"; exit 0; fi
+          gh run download "$giro" -R "$GITHUB_REPOSITORY" -p "windows-*" -D preso
+          for u in uscita rilascio; do mkdir -p $u/programmi; cp preso/windows-*/"$file" $u/programmi/; done
       - name: Build di prova (per le prove) e release riproducibile senza la console di prova
         run: |
           # build di PROVA: ha la console finta su 127.0.0.1, serve solo alle prove su Windows (artefatto «msi»)
@@ -84,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [cliente-marchio, tecnici]
+        caso: [cliente-marchio, tecnici, tecnici-installa]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione

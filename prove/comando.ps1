@@ -2,7 +2,7 @@
 # CASO=migrazione: c'e' RustDesk ufficiale -> FastmediaAssistenza con lo stesso ID, RustDesk tolto.
 # CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
-$errori = @()
+$errori = @(); . ./prove/collegamenti.ps1
 function Esito($nome, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $nome" } else { Write-Host "FALLISCE $nome  [$extra]"; $script:errori += $nome } }
 function Leggi-Id($exe) { for ($i = 0; $i -lt 20; $i++) { $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($id) { return $id }; Start-Sleep 2 }; return "" }
 function Ricevuti { @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -like '*/registra' }) }
@@ -54,9 +54,9 @@ if ($env:CASO -like "*migrazione") {
 }
 Esito "segreto del PC salvato" (Test-Path "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia\pc-segreto.txt")
 Esito "release installata ricordata" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -match '^v\d+\.\d+\.\d+-fm\d+$')
-Write-Host "Desktop pubblico:" (@(Get-ChildItem "$env:PUBLIC\Desktop" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')
-Esito "niente collegamento «Fastmedia Assistenza» doppio sul desktop" (-not (Test-Path "$env:PUBLIC\Desktop\Fastmedia Assistenza.lnk"))
-Esito "niente collegamento RustDesk sul desktop" (-not (Test-Path "$env:PUBLIC\Desktop\RustDesk.lnk"))
+Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu" (Uno-Solo $fmExe) (Testo-Collegamenti)
+
+
 if ($env:CASO -eq "nuovo") {
   Write-Host "===== comando (interruttore spento) ====="
   & ([scriptblock]::Create((Get-Content -Raw prove/comando-spento.ps1))) *>&1 | ForEach-Object { Write-Host "  | $_" }

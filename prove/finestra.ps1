@@ -3,6 +3,7 @@
 # controlla solo quello che si puo' leggere (chiamate ricevute, accesso vecchio cancellato, schema dei collegamenti).
 # Dati inventati. ID e password che si vedono sono del runner, che sparisce a fine giro e non e' registrato da nessuna parte.
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+. ./prove/collegamenti.ps1
 $errori = @(); New-Item -ItemType Directory -Force foto | Out-Null
 function Esito($t, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $t" } else { Write-Host "FALLISCE $t  [$extra]"; $script:errori += $t } }
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -36,6 +37,13 @@ function Foto($nome) {
   $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i)
   $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$PWD\foto\$nome.png", [Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $i.Dispose(); Write-Host "foto: $nome ($($b.Width)x$($b.Height))"
+}
+function FotoDesktop($nome) {
+  # il desktop e il menu Start come li vede chi usa il PC: finestre ridotte a icona, poi la ricerca del nome
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3; Foto "$nome-desktop"
+  [Windows.Forms.SendKeys]::SendWait("^{ESC}"); Start-Sleep 3; [Windows.Forms.SendKeys]::SendWait("assistenza"); Start-Sleep 6; Foto "$nome-menu-start"
+  [Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1
+  Write-Host "collegamenti: $(Testo-Collegamenti)"
 }
 function Chiudi($app) {
   # solo le finestre dell'utente: il servizio e il suo --server restano accesi
@@ -88,7 +96,11 @@ switch -Regex ($env:CASO) {
   $p = Start-Process msiexec.exe -ArgumentList "/i `"$f`" /qn" -PassThru; $p.WaitForExit(900000) | Out-Null
   Esito "MSI installato" ($p.ExitCode -eq 0) $p.ExitCode
   Chiudi $app
+  Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu Start" (Uno-Solo $prog[$app]) (Testo-Collegamenti)
+  FotoDesktop "$($env:CASO)-0"
   Locale $app $false; Apri $app "$($env:CASO)-1-pulito"
+  # Informazioni: la nota «Basato su RustDesk» e l'indirizzo dei sorgenti (AGPL-3.0)
+  Clic 887 24; Start-Sleep 4; Foto "$($env:CASO)-1b-impostazioni"; Clic 100 420; Start-Sleep 3; Foto "$($env:CASO)-1c-informazioni"
   Chiudi $app; Locale $app $true; Modo "vecchia"; Apri $app "$($env:CASO)-2-accesso-vecchio-sede-di-oggi"
   Esito "la sede di oggi (410) lascia l'accesso vecchio nel profilo" (HaAccesso $app)
   Chiudi $app; Locale $app $true; Modo "nuova"; Remove-Item api-chiamate.txt; Apri $app "$($env:CASO)-3-accesso-vecchio-sede-corretta"
@@ -114,6 +126,8 @@ switch -Regex ($env:CASO) {
   }
   Impostazioni $app "dopo l'installazione"
   Esito "il servizio usa la console come server API" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'")
+  Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu Start" (Uno-Solo $prog[$app]) (Testo-Collegamenti)
+  FotoDesktop "tecnici-0"
   $k = "Registry::HKEY_CLASSES_ROOT\fastmediaassistenza\shell\open\command"
   Esito "schema fastmediaassistenza:// registrato" ((Test-Path $k) -and (Get-Item $k).GetValue("") -match 'FastmediaAssistenza\.exe')
   Esito "rustdesk:// NON registrato dal programma col marchio" (-not (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk"))
@@ -122,7 +136,9 @@ switch -Regex ($env:CASO) {
   Clic 606 466; Start-Sleep 4; Foto "tecnici-2-finestra-di-accesso"
   Clic 520 291; Scrivi "tecnico.prova"; Clic 500 344; Scrivi "passwordfinta"; Clic 500 402; Start-Sleep 8; Foto "tecnici-3-entrato-con-password"
   Esito "entrato con utente e password" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -eq 'POST /api/login -> 200' }).Count -eq 1)
-  Posto $app; Clic 420 330; Start-Sleep 3; Foto "tecnici-4-scelta-rubrica"; Clic 320 378; Start-Sleep 6; Foto "tecnici-5-rubrica-clienti"
+  # senza toccare niente deve aprirsi la rubrica dei clienti (predefinita nel programma, non scritta nel profilo)
+  Esito "dopo «Accedi» si apre da sola la rubrica «Clienti Fastmedia»" (@(Chiamate | Where-Object { $_ -match '/api/ab/peers.*fastmedia-clienti.* -> 200' }).Count -ge 1)
+  Posto $app; Foto "tecnici-4-rubrica-clienti"; Clic 420 330; Start-Sleep 3; Foto "tecnici-5-la-tendina-resta-libera"; Scrivi "{ESC}"
   # «Collegati» dalla rubrica: doppio clic sul primo PC
   Clic 530 350; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Clic 530 350; Start-Sleep -m 50
   [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
@@ -161,8 +177,10 @@ switch -Regex ($env:CASO) {
   for ($i = 0; $i -lt 60 -and "$((Get-Service $app -EA SilentlyContinue).Status)" -ne "Running"; $i++) { Start-Sleep 2 }
   Start-Sleep 25; Posto $app; Foto "installa-3-installato"
   Esito "premuto «Accetta e installa»: programma installato e servizio acceso" ((Test-Path $prog[$app]) -and "$((Get-Service $app -EA SilentlyContinue).Status)" -eq "Running")
+  Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu Start" (Uno-Solo $prog[$app]) (Testo-Collegamenti)
   Impostazioni $app "dopo «Accetta e installa»"
   Diagnosi $app "dopo"
+  FotoDesktop "installa-4"
   Esito "le impostazioni del nome del file restano dopo l'installazione" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'" -and (Servizio2 $app) -match "sede-a.prova.invalid")
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
   Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
