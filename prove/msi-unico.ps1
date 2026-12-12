@@ -1,0 +1,160 @@
+# Prove su Windows dell'MSI unico (runner gia' isolato dalla produzione: prove/isola.ps1). CASO sceglie la prova.
+$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+$errori = @(); $log = "$env:windir\Temp\fastmedia-rustdesk.log"
+$rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"; $fm = "$env:ProgramFiles\FastmediaAssistenza\FastmediaAssistenza.exe"
+$cartella = "$env:ProgramFiles\Fastmedia Assistenza"; $giu = "$env:USERPROFILE\Downloads"; New-Item -ItemType Directory -Force $giu | Out-Null
+$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"; $segreto = "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia\pc-segreto.txt"
+$n = @{}; python prove/nomi-msi.py | ForEach-Object { $k, $v = $_ -split '=', 2; $n[$k] = $v }
+function Esito($t, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $t" } else { Write-Host "FALLISCE $t  [$extra]"; $script:errori += $t } }
+function Id($e) { for ($i = 0; $i -lt 20; $i++) { $x = ((& $e --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($x) { return $x }; Start-Sleep 2 }; "" }
+function Ricevuti($p) { @(Get-Content ricevuti.jsonl -EA SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -like "*/$p" }) }
+function Risposte($h) { [IO.File]::WriteAllText("$PWD\risposte.json", ($h | ConvertTo-Json -Depth 5)) }
+function Chiave($app) { $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$app\config\$($app)2.toml" -EA SilentlyContinue; [regex]::Match("$t", "(?m)^\s*key\s*=\s*['""]([^'""]*)").Groups[1].Value }
+function Servizio($s) { "$((Get-Service $s -EA SilentlyContinue).Status)" }
+function Prodotti { @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -like 'Fastmedia*' -and $_.WindowsInstaller -eq 1 }) }
+function Msi($argomenti) {
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count
+  $p = Start-Process msiexec.exe -ArgumentList "$argomenti /qn FMCONSOLE=http://127.0.0.1:8800 /l*v msi.log" -PassThru
+  if (-not $p.WaitForExit(900000)) { throw "msiexec fermo da 15 minuti" }
+  Write-Host "----- msiexec $($argomenti -replace '.*\\','...\') -> $($p.ExitCode)"; @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) | ForEach-Object { Write-Host "  | $_" }
+  $p.ExitCode
+}
+function File-Msi($quale, $nome) { $f = Join-Path $giu $nome; Copy-Item "msi/$quale" $f -Force; $f }
+function RustDesk-Di-Prima($chiave) {
+  $s = "$env:TEMP\rustdesk.exe"; if (-not (Test-Path $s)) { Copy-Item msi/programmi/rustdesk-1.5.3-x86_64.exe $s }
+  $p = Start-Process $s "--silent-install" -PassThru
+  for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $rd) -and (Servizio RustDesk) -eq "Running" -and -not @(Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count) { break } }
+  if ($chiave) {
+    $j = '{"host":"altro.prova.invalid","relay":"","api":"","key":"' + $chiave + '"}'; $b = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($j)).Replace('+', '-').Replace('/', '_').ToCharArray(); [array]::Reverse($b)
+    & $rd --config (-join $b) | Out-Null; Start-Sleep 3
+  }
+  Id $rd
+}
+Remove-Item ricevuti.jsonl -EA SilentlyContinue
+$si = @{ registra = @{ ok = $true; segreto = "segretofintodiprova12345"; giro = $false }; controlla = @{ ok = $true }; "msi-server" = @{ nostre = @(); tolte = @() } }
+Risposte $si
+$console = Start-Process python -ArgumentList "prove/console-msi.py" -PassThru -NoNewWindow; Start-Sleep 3
+$a = "Fastmedia-Assistenza-Sede-A-licensed-$($n.interna)"
+
+switch ($env:CASO) {
+"nuovo" {
+  # il primo scaricamento, rinominato dal browser perche' ce n'era gia' uno
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a (1).msi"
+  Esito "installazione: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $id = Id $rd; $r = @(Ricevuti registra)
+  Esito "RustDesk installato e servizio acceso" ((Servizio RustDesk) -eq "Running")
+  Esito "collegato alla sede A" ((Chiave RustDesk) -eq $n.chiaveA) (Chiave RustDesk)
+  Esito "Decisione 56: chiesto alla console prima di installare" (@(Ricevuti controlla).Count -eq 1 -and (Ricevuti controlla)[0].code -eq $n.codiceA)
+  Esito "registrato con ID e password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password.Length -eq 20 -and $r[0].code -eq $n.codiceA) "$($r.Count) $id"
+  Write-Host ($r[0].info | ConvertTo-Json)
+  Esito "dati del PC raccolti" ($r[0].info.sistema -and $r[0].info.cpu -and $r[0].info.ram -match '^[0-9.]+ GB$' -and $r[0].info.ip -and $r[0].info.versione -match 'build')
+  Esito "segreto del PC salvato" ((Get-Content -Raw $segreto) -eq "segretofintodiprova12345")
+  Esito "collegamenti (menu, desktop, Hub) e niente RustDesk sul desktop" ((Test-Path "$menu\Fastmedia Assistenza.lnk") -and (Test-Path "$env:PUBLIC\Desktop\Fastmedia Assistenza.lnk") -and ((Get-Content -Raw "$menu\Fastmedia Hub.url") -match 'URL=https://hub.fastmedia.it/') -and -not (Test-Path "$env:PUBLIC\Desktop\RustDesk.lnk"))
+  Esito "il collegamento apre RustDesk" ((New-Object -ComObject WScript.Shell).CreateShortcut("$menu\Fastmedia Assistenza.lnk").TargetPath -eq $rd)
+  Esito "nessuno script e nessun PowerShell nell'MSI" (-not @(Get-ChildItem $cartella | Where-Object { $_.Extension -match 'ps1|cmd|bat|vbs' }).Count -and -not (Select-String -Path msi.log -Pattern 'powershell' -Quiet)) (@(Get-ChildItem $cartella | % Name) -join ', ')
+  Esito "stesso file due volte: password nuova" ((Msi "/i `"$f`"") -eq 0 -and @(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].password -ne $r[0].password -and (Ricevuti registra)[1].segreto -eq "segretofintodiprova12345")
+  Esito "riparazione da «App installate»: stessa sede, anche senza nome" ((Msi "/fomus $((Prodotti)[0].PSChildName)") -eq 0 -and @(Ricevuti registra).Count -eq 3 -and (Chiave RustDesk) -eq $n.chiaveA)
+  # stesso MSI col nome di un'altra sede: passaggio al server dedicato del cliente
+  Risposte ($si + @{ } | ForEach-Object { $x = $_.Clone(); $x["msi-server"] = @{ nostre = @($n.chiaveA); tolte = @() }; $x["registra"] = @{ ok = $true; giro = $true; giro_script = "# controllo finto`r`nexit 0" }; $x })
+  $g = File-Msi "Fastmedia-Assistenza.msi" "Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi"
+  Esito "stesso MSI, nome della sede B: PC spostato (server nostro)" ((Msi "/i `"$g`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveB) (Chiave RustDesk)
+  Esito "stesso ID dopo il passaggio" ((Id $rd) -eq $id)
+  Esito "una voce sola in App installate" (@(Prodotti).Count -eq 1) @(Prodotti).Count
+  Esito "controllo giornaliero acceso per il cliente: attivita' creata" ([bool](Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue))
+  Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
+  for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
+  Esito "Decisione 52: RustDesk tolto (prima non c'era)" (-not (Test-Path $rd) -and -not (Servizio RustDesk))
+  Esito "tolti collegamenti, attivita', cartella e sede ricordata" (-not (Test-Path "$menu\Fastmedia Assistenza.lnk") -and -not (Test-Path "$menu\Fastmedia Hub.url") -and -not (Test-Path $cartella) -and -not (Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
+}
+"altro-server" {
+  $id = RustDesk-Di-Prima $n.chiaveX; Esito "RustDesk di un altro server" ((Chiave RustDesk) -eq $n.chiaveX) (Chiave RustDesk)
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "Decisione 55: si ferma (1603)" ((Msi "/i `"$f`"") -eq 1603)
+  Esito "PC com'era, segnalato alla console, niente registrazione" ((Chiave RustDesk) -eq $n.chiaveX -and (Id $rd) -eq $id -and (Servizio RustDesk) -eq "Running" -and @(Ricevuti server-sconosciuto).Count -eq 1 -and @(Ricevuti registra).Count -eq 0 -and @(Prodotti).Count -eq 0)
+  Risposte @{ "msi-server" = @{ stato = 500 }; controlla = @{ stato = 500 } }
+  Esito "console che non risponde: si ferma lo stesso, PC com'era" ((Msi "/i `"$f`"") -eq 1603 -and (Chiave RustDesk) -eq $n.chiaveX -and (Servizio RustDesk) -eq "Running")
+  Risposte @{ "msi-server" = @{ nostre = @(); tolte = @($n.chiaveX) }; controlla = @{ ok = $true }; registra = @{ ok = $true; giro = $false } }
+  Esito "Decisione 58: server nostro eliminato, il PC si sposta con lo stesso ID" ((Msi "/i `"$f`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and (Id $rd) -eq $id)
+  Esito "Decisione 56 chiesta lo stesso" (@(Ricevuti controlla).Count -ge 1)
+  Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0); Start-Sleep 5
+  Esito "Decisione 52: il RustDesk del cliente resta" ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running")
+}
+"ferma" {
+  Risposte @{ controlla = @{ ok = $true; ferma = "Questo PC risulta di un cliente con un server dedicato" } }
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "Decisione 56: cliente con server dedicato, si ferma" ((Msi "/i `"$f`"") -eq 1603)
+  Esito "niente installato" (-not (Test-Path $rd) -and -not (Test-Path $cartella) -and @(Prodotti).Count -eq 0)
+  Stop-Process -Id $console.Id -Force
+  Esito "sede Fastmedia, console spenta: non installa" ((Msi "/i `"$f`"") -eq 1603 -and -not (Test-Path $rd))
+  $g = File-Msi "Fastmedia-Assistenza.msi" "Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi"
+  Esito "server dedicato, console spenta: installa e collega, come prima" ((Msi "/i `"$g`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveB)
+}
+"nomi" {
+  foreach ($x in @("Fastmedia-Assistenza.msi", "$a-rotto.msi", "Fastmedia-Assistenza-licensed-.msi")) { $f = File-Msi "Fastmedia-Assistenza.msi" $x; Esito "nome senza sede o rovinato ($($x.Length)): si ferma" ((Msi "/i `"$f`"") -eq 1603 -and -not (Test-Path $rd)) }
+  Esito "errore che spiega dove guardare" (Select-String -Path msi.log -Encoding Unicode -Pattern 'Installazione fermata' -Quiet)
+  $exe = "$env:TEMP\FastmediaInstalla.exe"; Copy-Item msi/FastmediaInstalla.exe $exe
+  foreach ($x in @("$a.msi", "$a(1).msi", "$a (12).msi", "$a-1.msi", "$a - Copia.msi", "copia di $a.msi")) {
+    $p = Start-Process $exe "leggi-nome --msi `"C:\x\$x`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
+    Esito "nome: $($x -replace '(?<=licensed-.{6})[^ (.]*(?=.*$)','…')" ($p.ExitCode -eq 0 -and (Get-Content -Raw "$env:TEMP\nome.txt") -like "sede-a.prova.invalid|https://sede-a.prova.invalid|$($n.chiaveA)|$($n.codiceA)|True|*")
+  }
+  $f = File-Msi "Fastmedia-Assistenza.msi" "qualsiasi.msi"
+  Esito "winget (GENERICO=1): programma senza sede, niente console" ((Msi "/i `"$f`" GENERICO=1") -eq 0 -and (Servizio RustDesk) -eq "Running" -and -not (Chiave RustDesk) -and -not (Test-Path ricevuti.jsonl))
+  Esito "poi la sede dalla riga di msiexec (Intune): FMSEDE" ((Msi "/i `"$f`" FMSEDE=$($n.interna)") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 1)
+}
+"msi-vecchio" {
+  $v = "msi/vecchio.msi"
+  Esito "MSI vecchio (per sede) installato" ((Msi "/i `"$v`"") -eq 0 -and @(Prodotti).Count -eq 1)
+  New-Item -ItemType Directory -Force "$env:ProgramData\Fastmedia" | Out-Null; Set-Content "$env:ProgramData\Fastmedia\rustdesk-da-msi.txt" "1.5.3"
+  $id = RustDesk-Di-Prima $n.chiaveA
+  $f = File-Msi "Fastmedia-Assistenza.msi" "rinominato.msi"
+  Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$cartella\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "3.0.1" -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
+  Esito "segno del vecchio MSI rispettato: disinstallando RustDesk si toglie" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
+  for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Esito "RustDesk tolto" (-not (Test-Path $rd))
+}
+"marchio-passaggio" {
+  $id = RustDesk-Di-Prima $n.chiaveA
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  Esito "passaggio a FastmediaAssistenza: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  Esito "stesso ID ($id)" ((Id $fm) -eq $id)
+  Esito "RustDesk tolto, FastmediaAssistenza acceso e collegato" (-not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
+  Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
+  Esito "niente collegamenti doppi" (-not (Test-Path "$menu\Fastmedia Assistenza.lnk"))
+  $g = File-Msi "Fastmedia-Assistenza.msi" "$a (2).msi"
+  Esito "poi l'MSI col RustDesk ufficiale: non lo mette accanto" ((Msi "/i `"$g`"") -eq 0 -and -not (Test-Path $rd) -and (Id $fm) -eq $id)
+  Esito "disinstallazione: resta (ha preso il posto del programma del cliente)" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm))
+}
+"marchio-nuovo" {
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  Esito "PC vuoto: FastmediaAssistenza installato e collegato" ((Msi "/i `"$f`"") -eq 0 -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA -and -not (Test-Path $rd))
+  Esito "disinstallazione: tolto" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and -not (Test-Path $fm))
+}
+"marchio-errore" {
+  # l'installazione di FastmediaAssistenza non riesce (cartella occupata da un file): RustDesk deve tornare com'era
+  $id = RustDesk-Di-Prima $n.chiaveA
+  New-Item -ItemType File "$env:ProgramFiles\FastmediaAssistenza" | Out-Null
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  Esito "si ferma (1603)" ((Msi "/i `"$f`"") -eq 1603)
+  $avvio = (Get-CimInstance Win32_Service -Filter "Name='RustDesk'").StartMode
+  Esito "RustDesk com'era: programma, servizio automatico e acceso, stesso ID e sede" ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running" -and $avvio -eq "Auto" -and (Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA) "$avvio $(Servizio RustDesk)"
+}
+"tecnici" {
+  $id = RustDesk-Di-Prima $n.chiaveX
+  $f = File-Msi "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-RustDesk-Tecnici-licensed-$($n.solo).msi"
+  Esito "tecnici: RustDesk reimpostato, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and -not (Test-Path ricevuti.jsonl))
+  Esito "tecnici: collegamento suo, niente Hub" ((Test-Path "$menu\RustDesk Fastmedia.lnk") -and -not (Test-Path "$menu\Fastmedia Hub.url"))
+}
+"system" {
+  # come GPO, Intune e Atera: msiexec lanciato da SYSTEM, percorso lungo
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  $x = New-ScheduledTaskAction -Execute msiexec.exe -Argument "/i `"$f`" /qn FMCONSOLE=http://127.0.0.1:8800"
+  Register-ScheduledTask -TaskName prova -Action $x -User SYSTEM -RunLevel Highest | Out-Null; Start-ScheduledTask prova
+  for ($i = 0; $i -lt 150; $i++) { Start-Sleep 3; if ((Get-ScheduledTask prova).State -eq "Ready") { break } }
+  Get-Content $log | ForEach-Object { Write-Host "  | $_" }
+  Esito "da SYSTEM: installato, collegato, registrato" ((Get-ScheduledTaskInfo prova).LastTaskResult -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 1)
+}
+default { throw "caso sconosciuto" }
+}
+Stop-Process -Id $console.Id -Force -EA SilentlyContinue
+if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; Select-String -Path msi.log -Pattern 'FmInstalla|valore restituito 3|return value 3|1722' | Select-Object -First 12 | ForEach-Object { Write-Host $_.Line }; exit 1 } else { Write-Host "TUTTO OK" }
