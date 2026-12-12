@@ -6,6 +6,7 @@
 # CASO=msi-rdmsi-migrazione: come msi-migrazione, ma RustDesk era stato messo dal suo MSI: deve restare fermo e disattivato.
 # CASO=aggiorna: dalla fm2 alla fm3 sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
 # CASO=...id-diverso-migrazione e msi-sopra-id-diverso: RustDesk ha un ID che non e' quello calcolato dalla scheda di rete (capita sui PC veri).
+# CASO=lettura-id-diverso: per quanto tempo, dopo il riavvio del servizio, «--get-id» dice un ID che non e' quello vero.
 # Delle cartelle si guarda solo di chi sono e con quali permessi: nessun attacco.
 # CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
@@ -143,6 +144,32 @@ if ($env:CASO -eq "dopo-msi") {
   $p = Start-Process msiexec.exe -ArgumentList "/i `"$m`" GENERICO=1 /qn" -PassThru -Wait
   $idVecchio = Leggi-Id $rdExe; Esito "MSI unico installato, con RustDesk" ($p.ExitCode -eq 0 -and $idVecchio.Length -ge 8) $p.ExitCode
 }
+if ($env:CASO -eq "lettura-id-diverso") {
+  Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile "$env:TEMP\rd.msi" -UseBasicParsing
+  Start-Process msiexec.exe -ArgumentList "/i `"$env:TEMP\rd.msi`" /qn /norestart" -Wait; $mac = Leggi-Id $rdExe; $idVecchio = Id-Diverso $mac | Select-Object -Last 1
+  $corpo = @'
+$rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"
+foreach ($ms in 0, 0, 0, 250, 500, 1000, 1500, 2000, 2000, 2000, 3000, 5000) {
+  Restart-Service RustDesk; Start-Sleep -Milliseconds $ms; $t = Get-Date
+  $a = ((& $rd --get-id | Out-String).Trim()) -replace '[^0-9]', ''; $d = [int]((Get-Date) - $t).TotalMilliseconds
+  Start-Sleep 6; $b = ((& $rd --get-id | Out-String).Trim()) -replace '[^0-9]', ''
+  Add-Content letture.txt "attesa $ms ms, lettura di $d ms: $a; 6 secondi dopo: $b"
+}
+Add-Content letture.txt "cartella dei dati di chi lancia: $([Environment]::GetFolderPath('ApplicationData'))"
+'@
+  foreach ($chi in "SYSTEM", "amministratore") {
+    Remove-Item letture.txt -EA SilentlyContinue; Set-Content letture.ps1 "Set-Location '$PWD'`r`n$corpo"
+    if ($chi -eq "SYSTEM") {
+      $x = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\letture.ps1`""
+      Register-ScheduledTask -TaskName letture -Action $x -User SYSTEM -RunLevel Highest -Force | Out-Null; Start-ScheduledTask letture
+      for ($i = 0; $i -lt 100; $i++) { Start-Sleep 3; if ((Get-ScheduledTask letture).State -eq "Ready") { break } }
+    } else { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File letture.ps1 }
+    Get-Content letture.txt | ForEach-Object { Write-Host "  LETTURA $chi (vero $idVecchio, scheda di rete $mac): $_" }
+  }
+  Esito "passato qualche secondo l'ID e' sempre quello vero" ((Leggi-Id $rdExe) -eq $idVecchio)
+  Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
+  if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK"; exit 0 }
+}
 if ($env:CASO -like "msi-sopra*") {
   $m1 = "$env:TEMP\rustdesk-1.5.3-x86_64.msi"; # nome con una sede inventata, senza codice dell'accesso diretto: il pacchetto non parla con la console
   $testo = python -c "import sys; sys.path.insert(0, 'prove'); import importlib; m = importlib.import_module('nomi-msi'); h = 'sede-a.prova.invalid'; print(m.testo(h, m.chiave('a'), 'https://' + h, '', True))"
@@ -157,6 +184,11 @@ if ($env:CASO -like "msi-sopra*") {
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" | ForEach-Object { Write-Host "  | $_" }
   $sv = Get-Service RustDesk -EA SilentlyContinue
   Write-Host "STATO uscita $($p.ExitCode), $([int]((Get-Date) - $t0).TotalSeconds) secondi; RustDesk sul PC: $(Test-Path $rdExe), servizio $($sv.Status)/$($sv.StartType); FastmediaAssistenza: $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status)"
+  if ($env:CASO -like "*id-diverso*" -and $p.ExitCode) {
+    Dopo-Ritorno $idVecchio
+    foreach ($volta in 2, 3) { $p = Start-Process msiexec.exe -ArgumentList "/i `"$m2`" /qn" -PassThru -Wait; Write-Host "STATO lancio ${volta}: uscita $($p.ExitCode)" }
+    Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -Tail 8 | ForEach-Object { Write-Host "  | $_" }
+  }
   Esito "si lavora con un programma solo, con lo stesso ID" ($p.ExitCode -eq 0 -and (Get-Service FastmediaAssistenza -EA SilentlyContinue).Status -eq "Running" -and "$($sv.Status)" -ne "Running" -and (Leggi-Id $fmExe) -eq $idVecchio)
   Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
   if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK"; exit 0 }
