@@ -74,20 +74,61 @@ namespace Fastmedia
         /// amministratori si mette da parte con un altro nome, quindi i segni che leggiamo li abbiamo scritti noi.</summary>
         public static void BlindaCartella(string dir)
         {
-            var di = new DirectoryInfo(dir);
-            if (di.Exists && (di.Attributes & FileAttributes.ReparsePoint) != 0) { Directory.Delete(dir); di = new DirectoryInfo(dir); }
-            if (di.Exists && !ProprietarioFidato(di.GetAccessControl(AccessControlSections.Owner)))
+            for (var giro = 0; giro < 3; giro++)
             {
-                var parte = dir + ".non-fidata-" + Guid.NewGuid().ToString("N");
-                Directory.Move(dir, parte); di = new DirectoryInfo(dir);   // se non ci riesce e' un errore: ci si ferma prima di installare
-                Scrivi("Cartella " + dir + " creata da un utente: messa da parte in " + parte);
+                var di = new DirectoryInfo(dir);
+                if (di.Exists && (di.Attributes & FileAttributes.ReparsePoint) != 0) { Directory.Delete(dir); di = new DirectoryInfo(dir); }
+                if (di.Exists && !ProprietarioFidato(di.GetAccessControl(AccessControlSections.Owner)))
+                {
+                    var parte = dir + ".non-fidata-" + Guid.NewGuid().ToString("N");
+                    Directory.Move(dir, parte);   // se non ci riesce e' un errore: ci si ferma prima di installare
+                    Scrivi("Cartella " + dir + " creata da un utente: messa da parte in " + parte);
+                }
+#if PROVE
+                if (PrimaDiCreare != null) { var f = PrimaDiCreare; PrimaDiCreare = null; f(); }   // prove: la cartella compare proprio adesso
+#endif
+                // se intanto la cartella e' comparsa, CreateDirectory non dice niente e non mette i permessi: si riguarda di chi e'
+                Directory.CreateDirectory(dir, PermessiSoloAdmin());
+                di = new DirectoryInfo(dir);
+                if (!di.Exists || (di.Attributes & FileAttributes.ReparsePoint) != 0 || !ProprietarioFidato(di.GetAccessControl(AccessControlSections.Owner))) continue;
+                di.SetAccessControl(PermessiSoloAdmin());  // c'era gia': SYSTEM puo' sempre riscrivere i permessi
+                foreach (var f in di.GetFiles())
+                    if ((f.Attributes & FileAttributes.ReparsePoint) != 0 || !ProprietarioFidato(f.GetAccessControl(AccessControlSections.Owner)))
+                    { Scrivi("Tolgo " + f.FullName + ": non l'ha scritto un amministratore"); f.Delete(); }
+                return;
             }
-            if (!di.Exists) { Directory.CreateDirectory(dir, PermessiSoloAdmin()); return; }
-            di.SetAccessControl(PermessiSoloAdmin());  // SYSTEM puo' sempre riscrivere i permessi
-            foreach (var f in di.GetFiles())
-                if ((f.Attributes & FileAttributes.ReparsePoint) != 0 || !ProprietarioFidato(f.GetAccessControl(AccessControlSections.Owner)))
-                { Scrivi("Tolgo " + f.FullName + ": non l'ha scritto un amministratore"); f.Delete(); }
+            throw new Fermo("La cartella " + dir + " viene ricreata di continuo da un altro utente: non installo niente, avvisa Fastmedia.");
         }
+
+        public static readonly string Temp = Path.Combine(Stato, "temp");
+
+        /// <summary>Cartella temporanea chiusa agli utenti normali per tutti i programmi che lanciamo (la ereditano): RustDesk ci scrive
+        /// file con un nome fisso e poi li esegue. I Windows aggiornati hanno gia' C:\Windows\SystemTemp, gli altri no. Il
+        /// servizio di RustDesk lo avvia Windows, non noi: per quello non cambia niente.</summary>
+        public static void TempProtetta()
+        {
+            BlindaCartella(Temp);
+            foreach (var d in Directory.GetDirectories(Temp)) TogliCartella(d);   // resti della volta prima
+            foreach (var f in Directory.GetFiles(Temp)) Togli(f);
+            Environment.SetEnvironmentVariable("TEMP", Temp);
+            Environment.SetEnvironmentVariable("TMP", Temp);
+        }
+
+        /// <summary>Copia un file nella cartella chiusa, ma lo lascia leggere agli utenti (l'icona dei collegamenti).</summary>
+        public static void CopiaLeggibile(string da, string a)
+        {
+            File.Copy(da, a, true);
+            var fs = new FileSecurity();
+            fs.SetAccessRuleProtection(true, false);
+            foreach (var t in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
+                fs.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(t, null), FileSystemRights.FullControl, AccessControlType.Allow));
+            fs.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+            new FileInfo(a).SetAccessControl(fs);
+        }
+
+#if PROVE
+        public static Action PrimaDiCreare;
+#endif
 
         public static void Pausa(double secondi) { Thread.Sleep((int)(secondi * 1000)); }
 

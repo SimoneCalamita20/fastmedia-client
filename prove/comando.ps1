@@ -24,6 +24,9 @@ if ($env:CASO -like "*migrazione") {
   for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $rdExe) -and (Get-Service RustDesk -ErrorAction SilentlyContinue) -and -not @(Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count) { break } }
   $idVecchio = Leggi-Id $rdExe
   Esito "RustDesk ufficiale installato (ID $idVecchio)" ($idVecchio.Length -ge 8)
+  # profilo di un altro utente: chi installa (amministratore o SYSTEM) non deve scriverci niente
+  $altro = "$env:SystemDrive\Users\finto\AppData\Roaming"; New-Item -ItemType Directory -Force "$altro\RustDesk\config" | Out-Null
+  Set-Content "$altro\RustDesk\config\RustDesk_prova.toml" "prova = 'x'"
 }
 if ($env:CASO -like "msi-*") {
   # come l'MSI: installa.ps1 accanto al programma (qui da amministratore, nell'MSI come SYSTEM)
@@ -45,7 +48,10 @@ Esito "RustDesk ufficiale assente (programma e servizio)" (-not (Test-Path $rdEx
 $id = Leggi-Id $fmExe
 $r = @(Ricevuti)
 Esito "console: una registrazione con l'ID del PC e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password_lunga -eq 20) ($r | ConvertTo-Json -Compress)
-if ($env:CASO -like "*migrazione") { Esito "stesso ID di RustDesk" ($id -eq $idVecchio) "$idVecchio -> $id" }
+if ($env:CASO -like "*migrazione") {
+  Esito "stesso ID di RustDesk" ($id -eq $idVecchio) "$idVecchio -> $id"
+  Esito "nei profili degli utenti non e' stato scritto niente" ((Test-Path "$altro\RustDesk\config\RustDesk_prova.toml") -and -not (Test-Path "$altro\FastmediaAssistenza"))
+}
 Esito "segreto del PC salvato" (Test-Path "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia\pc-segreto.txt")
 Esito "release installata ricordata" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -match '^v\d+\.\d+\.\d+-fm\d+$')
 Write-Host "Desktop pubblico:" (@(Get-ChildItem "$env:PUBLIC\Desktop" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')

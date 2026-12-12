@@ -8,7 +8,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -77,6 +79,8 @@ namespace Fastmedia
         private static readonly Regex RIGA_GREZZA = new Regex(
             "^\\s*(?:\"[^\"]*\"|[^\\s\"]+)(?:\\s+(?:--[a-z][a-z-]*|\"[^\"]*\"|[^\\s\"]+))*\\s*\\z");
 
+        /// <summary>Nome del file senza la sede e il codice: nel registro non devono finire.</summary>
+        private static string SenzaSede(string nome) { return Regex.Replace(nome ?? "", "(?i)(-licensed-).*(?=\\.msi)", "$1..."); }
         private static string Breve(string t) { return Regex.Replace(t ?? "", "[^ -~]", "?").Substring(0, Math.Min(40, (t ?? "").Length)); }
 
         private static Dictionary<string, string> LeggiArgomenti(string verbo, string[] a)
@@ -96,7 +100,7 @@ namespace Fastmedia
                 if (i + 1 >= a.Length) throw new Fermo("Argomento senza valore: --" + chiave);
                 var valore = a[i + 1] ?? "";
                 Regex f;
-                if (FORMATO.TryGetValue(chiave, out f) && !f.IsMatch(valore)) throw new Fermo("Valore non valido per --" + chiave + ": " + Breve(valore));
+                if (FORMATO.TryGetValue(chiave, out f) && !f.IsMatch(valore)) throw new Fermo("Valore non valido per --" + chiave + (chiave == "sede" || chiave == "msi" ? "" : ": " + Breve(valore)));
                 d[chiave] = valore;
             }
             return d;
@@ -135,6 +139,7 @@ namespace Fastmedia
                         return s == null ? 1 : 0;
                     case "prova":        // per le prove: controlla gli argomenti o la scelta della sede, senza toccare il PC
                         if (Arg("prova") == "sede") { var sd = ScegliSede(); Sis.Scrivi("prova sede: " + (sd == null ? "(nessuna)" : sd.Testo)); }
+                        if (Arg("prova") == "cartelle") ProvaCartelle();
                         return 0;
 #endif
                     default: return 2;
@@ -155,7 +160,10 @@ namespace Fastmedia
         {
             var sede = ScegliSede();
             if (sede != null && !tecnici) ControllaAltroServer(sede);
-            Sis.BlindaCartella(Sis.Stato);
+            PreparaCartelle();
+            // i collegamenti fatti dal comando dell'accesso diretto usano l'icona che sta li': la cartella e' chiusa, il file no.
+            // Subito, perche' da qui in poi ci si puo' fermare
+            try { Sis.CopiaLeggibile(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fastmedia.ico"), Icona); } catch (Exception e) { Sis.Scrivi("icona non copiata: " + e.Message); }
             if (sede == null && (File.Exists(RdExe) || File.Exists(FmExe)))
             { Sis.Scrivi("Pacchetto senza sede: un programma di assistenza c'e' gia', non lo tocco"); return; }
 
@@ -183,6 +191,25 @@ namespace Fastmedia
             Sis.Scrivi("Fatto. ID di questo computer: " + Sis.LeggiId(exe, 3));
         }
 
+        private static void PreparaCartelle()
+        {
+            Sis.BlindaCartella(Sis.Stato);
+            Sis.TempProtetta();
+        }
+
+#if PROVE
+        /// <summary>Per le prove: prepara le cartelle come «installa», poi scrive nel registro la cartella temporanea che vede un
+        /// programma lanciato da noi. Se c'e' C:\ProgramData\Fastmedia-di-un-utente, compare al posto della nostra proprio
+        /// fra il controllo e la creazione.</summary>
+        private static void ProvaCartelle()
+        {
+            var altra = Sis.Stato + "-di-un-utente";
+            if (Directory.Exists(altra)) Sis.PrimaDiCreare = () => Directory.Move(altra, Sis.Stato);
+            PreparaCartelle();
+            Sis.Scrivi("prova temp: " + Sis.Leggi(Path.Combine(Sis.Windows, @"System32\cmd.exe"), "/d /c echo %TEMP%;%TMP%"));
+        }
+#endif
+
         /// <summary>Precedenza: riga di msiexec (FMSEDE=...), nome del file, valore ricordato sul PC (riparazione).</summary>
         private static Sede ScegliSede()
         {
@@ -200,7 +227,7 @@ namespace Fastmedia
                 if (Sede.NomeConSede(msi))
                 {
                     nuova = Sede.DalNome(msi);
-                    if (nuova == null) throw new Fermo("Il nome del file e' rovinato (" + Path.GetFileName(msi) + "): scaricalo di nuovo e non cambiargli nome.");
+                    if (nuova == null) throw new Fermo("Il nome del file e' rovinato (" + SenzaSede(Path.GetFileName(msi)) + "): scaricalo di nuovo e non cambiargli nome.");
                 }
             }
             // la sede di un'installazione precedente
@@ -225,7 +252,20 @@ namespace Fastmedia
         private static void Ricorda(string testo)
         {
             using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var k = b.CreateSubKey(ChiaveRegistro)) k.SetValue(NomeRicordo, testo);
+            {
+                // il testo contiene il codice dell'accesso diretto: lo leggono solo SYSTEM e gli amministratori. I permessi si
+                // mettono prima di scrivere, e si riscrivono se la chiave c'era gia'
+                var p = new RegistrySecurity();
+                p.SetAccessRuleProtection(true, false);
+                foreach (var t in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
+                    p.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(t, null), RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+                b.CreateSubKey(ChiaveRegistro, RegistryKeyPermissionCheck.ReadWriteSubTree, p).Dispose();
+                using (var k = b.OpenSubKey(ChiaveRegistro, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.FullControl))
+                {
+                    k.SetAccessControl(p);
+                    k.SetValue(NomeRicordo, testo);
+                }
+            }
         }
 
         // ---------------------------------------------------------------- Decisioni 55, 56 e 58
@@ -373,11 +413,14 @@ namespace Fastmedia
             Sis.Scrivi("Passo da RustDesk a FastmediaAssistenza tenendo lo stesso ID (" + idVecchio + ")");
             FermaUfficiale();
             Sis.Pausa(2);
-            foreach (var r in Sis.RoamingServizio.Concat(Sis.RoamingUtenti()))
+            // Solo le cartelle dei servizi, dove un utente normale non scrive: ID, chiave, server e password stanno li'. Nelle
+            // cartelle degli utenti SYSTEM non scrive e non cancella niente: li' un utente puo' scambiare cartelle e
+            // collegamenti mentre si copia. Il programma nuovo prende l'ID dal servizio, come in un'installazione nuova;
+            // le preferenze personali di RustDesk (lingua, tema, elenco recenti) non passano.
+            foreach (var r in Sis.RoamingServizio)
             {
                 string radDa = Path.Combine(r, RD), da = Path.Combine(radDa, "config"), radA = Path.Combine(r, FM), a = Path.Combine(radA, "config");
                 if (!Directory.Exists(da) || File.Exists(Path.Combine(a, FM + ".toml"))) continue;
-                // niente collegamenti: un utente potrebbe puntare a file di sistema, e qui siamo SYSTEM
                 if (new[] { r, radDa, da }.Any(Sis.Collegamento) || new[] { radA, a }.Any(x => Directory.Exists(x) && Sis.Collegamento(x)))
                 { Sis.Scrivi("Salto " + da + " (collegamento inatteso)"); continue; }
                 if (!Directory.Exists(radA)) creati.Add(radA);
@@ -504,6 +547,7 @@ namespace Fastmedia
         }
 
         // ---------------------------------------------------------------- collegamenti (Decisione 59)
+        private static readonly string Icona = Path.Combine(Sis.Stato, "fastmedia.ico");
         private static string NomeCollegamento { get { return tecnici ? "RustDesk Fastmedia" : "Fastmedia Assistenza"; } }
         private static string[] CartelleCollegamenti
         {
@@ -530,16 +574,19 @@ namespace Fastmedia
         private static void Disinstalla()
         {
             Sis.Scrivi("Disinstallo");
+            // senza una cartella temporanea nostra non si lancia niente come SYSTEM: si tolgono solo le nostre cose
+            var pronto = true;
+            try { PreparaCartelle(); } catch (Exception e) { pronto = false; Sis.Scrivi("cartella non preparata (" + e.Message + "): il programma di assistenza resta, si toglie da App installate"); }
             TogliAttivita();
             // RustDesk: solo se l'ha messo questo MSI su un PC che non l'aveva, e mai se e' del suo MSI ufficiale (sarebbe un
             // secondo msiexec dentro il nostro)
             var daMsi = false;
             using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var k = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk")) daMsi = k != null && Convert.ToString(k.GetValue("WindowsInstaller")) == "1";
-            if (File.Exists(SegnoRd) && !daMsi && File.Exists(RdExe)) { Sis.Disinstalla(RdExe); Sis.Scrivi("RustDesk disinstallato"); }
+            if (pronto && File.Exists(SegnoRd) && !daMsi && File.Exists(RdExe)) { Sis.Disinstalla(RdExe); Sis.Scrivi("RustDesk disinstallato"); }
             else Sis.Scrivi("RustDesk lasciato (non installato da questo MSI)");
             Sis.Togli(SegnoRd);
-            if (File.Exists(SegnoFm) && File.Exists(FmExe))
+            if (pronto && File.Exists(SegnoFm) && File.Exists(FmExe))
             {
                 Sis.Disinstalla(FmExe);
                 for (var i = 0; i < 90 && File.Exists(FmExe); i++) Sis.Pausa(2);   // finisce dopo: prima toglie la stampante remota
@@ -548,10 +595,18 @@ namespace Fastmedia
             }
             Sis.Togli(SegnoFm);
             Sis.Togli(SegnoConfig);
-            Sis.Togli(Path.Combine(Sis.Stato, "fastmedia.ico"));
             foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, NomeCollegamento + ".lnk"));
             using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var k = b.OpenSubKey(ChiaveRegistro, true)) if (k != null) k.DeleteValue(NomeRicordo, false);
+            {
+                var vuota = false;
+                using (var k = b.OpenSubKey(ChiaveRegistro, true))
+                    if (k != null) { k.DeleteValue(NomeRicordo, false); vuota = k.ValueCount == 0 && k.SubKeyCount == 0; }
+                if (vuota) b.DeleteSubKey(ChiaveRegistro, false);
+            }
+            // via la cartella, se dentro non c'e' altro: chiusa com'e' nasconderebbe l'icona che ci scarica il comando della
+            // console. Se resta, resta anche l'icona che gli utenti possono leggere
+            for (var i = 0; i < 10 && Directory.Exists(Sis.Temp); i++) { if (i > 0) Sis.Pausa(1); Sis.TogliCartella(Sis.Temp); }
+            if (Directory.Exists(Sis.Stato) && Directory.GetFileSystemEntries(Sis.Stato).All(f => f == Icona)) Sis.TogliCartella(Sis.Stato);
         }
     }
 }
