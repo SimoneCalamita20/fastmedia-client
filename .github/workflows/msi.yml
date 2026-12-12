@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, tecnici, system]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, system]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
@@ -52,3 +52,11 @@ jobs:
         env:
           CASO: ${{ matrix.caso }}
         run: ./prove/msi-unico.ps1
+      - name: Registri di Windows Installer (solo dati finti)
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: registri-${{ matrix.caso }}
+          path: registri
+          if-no-files-found: ignore
+          retention-days: 7

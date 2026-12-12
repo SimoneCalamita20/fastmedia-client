@@ -13,10 +13,11 @@ function Chiave($app) { $t = Get-Content -Raw "$env:windir\ServiceProfiles\Local
 function Servizio($s) { "$((Get-Service $s -EA SilentlyContinue).Status)" }
 function Prodotti { @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -like 'Fastmedia*' -and $_.WindowsInstaller -eq 1 }) }
 function Msi($argomenti) {
-  $prima = @(Get-Content $log -EA SilentlyContinue).Count
+  $script:giro++; $prima = @(Get-Content $log -EA SilentlyContinue).Count
   $p = Start-Process msiexec.exe -ArgumentList "$argomenti /qn FMCONSOLE=http://127.0.0.1:8800 /l*v msi.log" -PassThru
   if (-not $p.WaitForExit(900000)) { throw "msiexec fermo da 15 minuti" }
   Write-Host "----- msiexec $($argomenti -replace '.*\\','...\') -> $($p.ExitCode)"; @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) | ForEach-Object { Write-Host "  | $_" }
+  New-Item -ItemType Directory -Force registri | Out-Null; Copy-Item msi.log ("registri\{0:00}-{1}.log" -f $script:giro, $p.ExitCode) -EA SilentlyContinue
   $p.ExitCode
 }
 function File-Msi($quale, $nome) { $f = Join-Path $giu $nome; Copy-Item "msi/$quale" $f -Force; $f }
@@ -53,7 +54,7 @@ switch ($env:CASO) {
   Esito "il collegamento apre RustDesk" ((New-Object -ComObject WScript.Shell).CreateShortcut("$menu\Fastmedia Assistenza.lnk").TargetPath -eq $rd)
   Esito "nessuno script e nessun PowerShell nell'MSI" (-not @(Get-ChildItem $cartella | Where-Object { $_.Extension -match 'ps1|cmd|bat|vbs' }).Count -and -not (Select-String -Path msi.log -Pattern 'powershell' -Quiet)) (@(Get-ChildItem $cartella | % Name) -join ', ')
   Esito "stesso file due volte: password nuova" ((Msi "/i `"$f`"") -eq 0 -and @(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].password -ne $r[0].password -and (Ricevuti registra)[1].segreto -eq "segretofintodiprova12345")
-  Esito "riparazione da «App installate»: stessa sede, anche senza nome" ((Msi "/fomus $((Prodotti)[0].PSChildName)") -eq 0 -and @(Ricevuti registra).Count -eq 3 -and (Chiave RustDesk) -eq $n.chiaveA)
+  Esito "riparazione da «App installate»: stessa sede, anche senza nome" ((Msi "/i $((Prodotti)[0].PSChildName) REINSTALL=ALL REINSTALLMODE=omus") -eq 0 -and @(Ricevuti registra).Count -eq 3 -and (Chiave RustDesk) -eq $n.chiaveA)
   # stesso MSI col nome di un'altra sede: passaggio al server dedicato del cliente
   Risposte ($si + @{ } | ForEach-Object { $x = $_.Clone(); $x["msi-server"] = @{ nostre = @($n.chiaveA); tolte = @() }; $x["registra"] = @{ ok = $true; giro = $true; giro_script = "# controllo finto`r`nexit 0" }; $x })
   $g = File-Msi "Fastmedia-Assistenza.msi" "Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi"
@@ -102,7 +103,7 @@ switch ($env:CASO) {
   Esito "poi la sede dalla riga di msiexec (Intune): FMSEDE" ((Msi "/i `"$f`" FMSEDE=$($n.interna)") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 1)
 }
 "msi-vecchio" {
-  $v = "msi/vecchio.msi"
+  $v = Join-Path $giu "vecchio.msi"; Copy-Item msi/vecchio.msi $v
   Esito "MSI vecchio (per sede) installato" ((Msi "/i `"$v`"") -eq 0 -and @(Prodotti).Count -eq 1)
   New-Item -ItemType Directory -Force "$env:ProgramData\Fastmedia" | Out-Null; Set-Content "$env:ProgramData\Fastmedia\rustdesk-da-msi.txt" "1.5.3"
   $id = RustDesk-Di-Prima $n.chiaveA
@@ -129,6 +130,13 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   Esito "PC vuoto: FastmediaAssistenza installato e collegato" ((Msi "/i `"$f`"") -eq 0 -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA -and -not (Test-Path $rd))
   Esito "disinstallazione: tolto" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and -not (Test-Path $fm))
+}
+"interruttore" {
+  # in console si accende «Passa a FastmediaAssistenza»: MSI ufficiale gia' sul PC, poi quello col marchio (stessa versione)
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"; Esito "MSI ufficiale: uscita 0" ((Msi "/i `"$f`"") -eq 0); $id = Id $rd
+  $g = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a (1).msi"
+  Esito "MSI col marchio sopra quello ufficiale: passa, stesso ID, una voce sola" ((Msi "/i `"$g`"") -eq 0 -and (Id $fm) -eq $id -and -not (Test-Path $rd) -and @(Prodotti).Count -eq 1)
+  Esito "servizio acceso e collegato" ((Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
 }
 "marchio-errore" {
   # l'installazione di FastmediaAssistenza non riesce (cartella occupata da un file): RustDesk deve tornare com'era
