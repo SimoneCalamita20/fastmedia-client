@@ -161,6 +161,9 @@ namespace Fastmedia
             var sede = ScegliSede();
             if (sede != null && !tecnici) ControllaAltroServer(sede);
             PreparaCartelle();
+            // i collegamenti fatti dal comando dell'accesso diretto usano l'icona che sta li': la cartella e' chiusa, il file no.
+            // Subito, perche' da qui in poi ci si puo' fermare
+            try { Sis.CopiaLeggibile(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fastmedia.ico"), Icona); } catch (Exception e) { Sis.Scrivi("icona non copiata: " + e.Message); }
             if (sede == null && (File.Exists(RdExe) || File.Exists(FmExe)))
             { Sis.Scrivi("Pacchetto senza sede: un programma di assistenza c'e' gia', non lo tocco"); return; }
 
@@ -555,8 +558,6 @@ namespace Fastmedia
         {
             try
             {
-                // il comando dell'accesso diretto usa l'icona che trova qui: la cartella e' chiusa, il file no
-                Sis.CopiaLeggibile(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fastmedia.ico"), Icona);
                 foreach (var d in CartelleCollegamenti.Where(Directory.Exists))
                 {
                     var l = Path.Combine(d, NomeCollegamento + ".lnk");
