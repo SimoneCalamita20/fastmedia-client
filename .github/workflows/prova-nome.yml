@@ -1,0 +1,24 @@
+name: Prova nome MSI
+on:
+  push:
+    branches: [msi-unico]
+    paths: ["prove/nome/**", ".github/workflows/prova-nome.yml"]
+permissions:
+  contents: read
+jobs:
+  msi:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - run: sudo apt-get update && sudo apt-get install -y wixl msitools && cd prove/nome && wixl -a x64 -o nome.msi nome.wxs && msibuild nome.msi -q "UPDATE Property SET Value = 'FMSEDE;WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;WIX_UPGRADE_DETECTED' WHERE Property = 'SecureCustomProperties'"
+      - uses: actions/upload-artifact@v4
+        with: {name: nome, path: prove/nome/nome.msi}
+  windows:
+    needs: msi
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: {name: nome, path: .}
+      - shell: powershell
+        run: ./prove/nome/nome.ps1
