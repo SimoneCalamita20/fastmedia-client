@@ -119,13 +119,15 @@ if ($env:CASO -eq "dopo-msi") {
   $idVecchio = Leggi-Id $rdExe; Esito "MSI unico installato, con RustDesk" ($p.ExitCode -eq 0 -and $idVecchio.Length -ge 8) $p.ExitCode
 }
 if ($env:CASO -eq "msi-sopra") {
-  $m1 = "$env:TEMP\rustdesk-1.5.3-x86_64.msi"; $m2 = "$env:TEMP\Fastmedia-Assistenza-marchio.msi"
+  $m1 = "$env:TEMP\rustdesk-1.5.3-x86_64.msi"; # nome con una sede inventata, senza codice dell'accesso diretto: il pacchetto non parla con la console
+  $testo = python -c "import sys; sys.path.insert(0, 'prove'); import importlib; m = importlib.import_module('nomi-msi'); h = 'sede-a.prova.invalid'; print(m.testo(h, m.chiave('a'), 'https://' + h, '', True))"
+  $m2 = "$env:TEMP\Fastmedia-Assistenza-sede-licensed-$testo.msi"
   Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile $m1 -UseBasicParsing
   Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.3/Fastmedia-Assistenza-marchio.msi" -OutFile $m2 -UseBasicParsing
   Esito "MSI col marchio pubblicato: impronta giusta" ((Impronta $m2) -eq "458b2e802f773e16025a22be488ffd23025c337f9382fd217b76b84da05e4cc2")
   Start-Process msiexec.exe -ArgumentList "/i `"$m1`" /qn /norestart" -Wait; $idVecchio = Leggi-Id $rdExe
   Esito "RustDesk messo dal suo MSI" ($idVecchio.Length -ge 8) $idVecchio
-  $t0 = Get-Date; $p = Start-Process msiexec.exe -ArgumentList "/i `"$m2`" GENERICO=1 /qn" -PassThru -Wait
+  $t0 = Get-Date; $p = Start-Process msiexec.exe -ArgumentList "/i `"$m2`" /qn" -PassThru -Wait
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" | ForEach-Object { Write-Host "  | $_" }
   $sv = Get-Service RustDesk -EA SilentlyContinue
   Write-Host "STATO uscita $($p.ExitCode), $([int]((Get-Date) - $t0).TotalSeconds) secondi; RustDesk sul PC: $(Test-Path $rdExe), servizio $($sv.Status)/$($sv.StartType); FastmediaAssistenza: $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status)"
@@ -185,6 +187,11 @@ Esito "RustDesk ufficiale assente (programma e servizio)" (-not (Test-Path $rdEx
 $id = Leggi-Id $fmExe
 $r = @(Ricevuti)
 Esito "console: una registrazione con l'ID del PC e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password_lunga -eq 20) ($r | ConvertTo-Json -Compress)
+if (-not (Test-Path $fmExe)) {
+  Get-ChildItem "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\*\config\*.toml" -EA SilentlyContinue | ForEach-Object { Write-Host "  file: $($_.FullName -replace '^.*Roaming', '') $($_.LastWriteTime.ToString('HH:mm:ss.fff')) $($_.Length)" }
+  Get-ChildItem "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\log" -Recurse -Filter *.log -EA SilentlyContinue | Select-String 'id updated|UUID_MISMATCH|Generated id|ID is invalid' | ForEach-Object { Write-Host "  registro RustDesk: $($_.Line)" }
+  Write-Host "  ID di RustDesk adesso: $(Leggi-Id $rdExe)"
+}
 Esito "il programma installato e' la fm3" ((Impronta $dll) -eq $DLL_FM3) (Impronta $dll)
 if ($env:CASO -in "aggiorna", "dopo-msi") { Esito "stesso ID di prima" ($id -eq $idVecchio) "$idVecchio -> $id" }
 if ($env:CASO -notlike "msi-*") { Controlla-Cartelle ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id", "zip") }
