@@ -14,7 +14,12 @@ class H(BaseHTTPRequestHandler):
         self.send_response(int(r.pop("stato", 200))); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
-    def do_GET(self):   # l'icona che scarica il comando dell'accesso diretto
+    def do_GET(self):
+        if self.path.startswith("/w/"):   # comando della sede (caso «documento»): solo le righe che servono
+            b = open("w.txt", "rb").read()
+            self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        # l'icona che scarica il comando dell'accesso diretto
         ok = self.path == "/static/fastmedia.ico"
         b = open("msi/fastmedia.ico", "rb").read() if ok and os.path.exists("msi/fastmedia.ico") else b"icona finta"
         self.send_response(200 if ok else 404); self.send_header("Content-Length", str(len(b) if ok else 0)); self.end_headers()

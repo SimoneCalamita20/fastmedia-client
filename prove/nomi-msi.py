@@ -50,6 +50,8 @@ if __name__ == "__main__":
     print("dedicata=" + testo(h("b"), chiave("b"), "https://" + h("b"), codice("b")))
     # la sede del comando generato dalla console di prova (prove/comando-spento.ps1): per le prove «comando dopo l'MSI»
     print("sede59=" + testo("sede59.prova.local", "K" * 43 + "=", "https://sede59.prova.local", "CODICEprova59abcdefgh"))
+    # usata solo con FMSEDE: il suo testo non deve comparire da nessuna parte (nomi di file compresi)
+    print("terza=" + testo(h("c"), chiave("c"), "https://" + h("c"), codice("c"))); print("chiaveC=" + chiave("c"))
     print("configA=" + config(h("a"), chiave("a"), "https://" + h("a")))
     print("solo=" + testo(h("a"), chiave("a"), "https://console.prova.invalid", "", True))   # tecnici: l'API e' la console
     print("chiaveA=" + chiave("a")); print("chiaveB=" + chiave("b")); print("chiaveX=" + chiave("x")); print("codiceA=" + codice("a"))

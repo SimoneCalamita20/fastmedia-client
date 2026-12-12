@@ -70,6 +70,8 @@ def wxs(nome_file, p, prog, ver, contenuto):
     <!-- AdminUser vero solo per un vero amministratore (non per una riparazione elevata chiesta da un utente normale) -->
     <Property Id="MSIUSEREALADMINDETECTION" Value="1"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
+    <!-- nei registri di msiexec il valore diventa asterischi: contiene il codice dell'accesso diretto -->
+    <Property Id="MsiHiddenProperties" Value="FMSEDE"/>
     <Property Id="ARPCONTACT" Value="Fastmedia srl - 071-2901106"/>
     <Property Id="ARPURLINFOABOUT" Value="https://www.fastmedia.it"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -246,6 +248,8 @@ def costruisci(programmi, installa, uscita):
                 # (Installed vuoto) e disinstallazione (REMOVE) passano; un vero amministratore passa (AdminUser).
                 riga("CustomAction", Action="FmSoloAdmin", Type=19,
                      Target="Per riparare o reinstallare Fastmedia Assistenza serve un amministratore. Apri il programma della console da un account amministratore. Il computer resta com era."),
+                # 3090 + 8192: la riga di comando di FmInstalla (con FMSEDE e il nome del file) non si scrive nei registri
+                "UPDATE `CustomAction` SET `Type` = 11282 WHERE `Action` = 'FmInstalla'",
                 riga("InstallExecuteSequence", Action="FmSoloAdmin", Condition="Installed AND NOT REMOVE AND NOT AdminUser", Sequence=1498)]
             # quello che si legge nella finestra mentre lavora, e al posto dell'errore 1722 «problema con questo pacchetto»
             sql += [riga("ActionText", Action="FmInstalla", Description="Installo il programma di assistenza e lo collego a Fastmedia: ci vuole qualche minuto"),

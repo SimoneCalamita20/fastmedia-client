@@ -78,7 +78,7 @@ if ($motivo) {
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm2'; $marchioSha = 'E70C03B66FF309C3C652A30708E1145A2D98DB6C0E88113CFC677307F03C0D03'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm2'; $marchioSha = '056E6D32C909595048639294AA69B3C71403CF776AD1170AD63B2C1DB2B03DC7'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -133,11 +133,13 @@ if ($conMarchio) {
       Get-Process -Name rustdesk -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
       Start-Sleep -Seconds 2
       $radici = @("$env:windir\ServiceProfiles\LocalService\AppData\Roaming", "$env:windir\System32\config\systemprofile\AppData\Roaming")
-      $radici += @(Get-ChildItem -Path "$env:SystemDrive\Users\*\AppData\Roaming" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+      # lavoro 66: solo le cartelle dei servizi (ID, chiave, server e password stanno li'). Nelle cartelle degli utenti, da
+      # amministratore o SYSTEM, non si scrive e non si cancella niente: un utente potrebbe scambiare cartelle e collegamenti
+      # durante la copia. Il programma nuovo prende l'ID dal servizio; le preferenze personali di RustDesk non passano
       foreach ($r in $radici) {
         $da = Join-Path $r "RustDesk\config"; $a = Join-Path $r "FastmediaAssistenza\config"
         if (-not (Test-Path -LiteralPath $da) -or (Test-Path -LiteralPath (Join-Path $a "FastmediaAssistenza.toml"))) { continue }
-        # sicurezza: niente link/junction nella cartella di RustDesk (un utente potrebbe puntare a file di sistema)
+        # sicurezza: niente link/junction
         $sospetto = $false; $q = $da
         for ($i = 0; $i -lt 3; $i++) { $it = Get-Item -LiteralPath $q -Force -ErrorAction SilentlyContinue; if (-not $it -or ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true; break }; $q = Split-Path -Parent $q }
         foreach ($q in @((Join-Path $r "FastmediaAssistenza"), $a)) { if ((Test-Path -LiteralPath $q) -and ((Get-Item -LiteralPath $q -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true } }

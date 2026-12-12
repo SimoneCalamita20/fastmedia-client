@@ -138,15 +138,19 @@ $reg = "HKLM:\SOFTWARE\Fastmedia\Assistenza"
 # chiave lasciata da una versione di prima, coi permessi normali: qui l'utente la legge (confronto: la ricerca funziona)
 Remove-Item $reg -Recurse -EA SilentlyContinue; New-Item $reg -Force | Out-Null; Set-ItemProperty $reg Sede "valorediprovadiprima12345"
 $c = @(Cerca "valorediprovadiprima12345"); Esito "confronto: coi permessi di prima l'utente normale legge la chiave" ($c -contains "chiave-Fastmedia") ($c -join ', ')
-Esito "FMSEDE da amministratore: uscita 0" ((MsiAdmin "/i `"$lav\rel.msi`" FMSEDE=$($n.dedicata)" "installa con FMSEDE") -eq 0)
+Esito "FMSEDE da amministratore: uscita 0" ((MsiAdmin "/i `"$lav\rel.msi`" FMSEDE=$($n.terza)" "installa con FMSEDE") -eq 0)
 $lf = "registri\{0:00}-admin.log" -f $giro; $tf = "$(Get-Content -Raw $lf)"
-Esito "collegato alla sede B e sede ricordata" ((ChiaveRd) -eq $n.chiaveB -and (Get-ItemProperty $reg -Name Sede -EA SilentlyContinue).Sede -eq $n.dedicata) (ChiaveRd)
-$tf -split "`r?`n" | Select-String 'FMSEDE|CustomActionSchedule\(Action=FmInstalla' | Select-Object -First 12 | ForEach-Object { Write-Host "  | $("$_".Replace($n.dedicata, '<TESTO DELLA SEDE>'))" }
-Esito "registro completo di msiexec: il testo della sede non c'e'" ($tf -match 'FmInstalla' -and $tf -match 'FMSEDE' -and -not $tf.Contains($n.dedicata))
-$c = @(Cerca $n.dedicata); Esito "con FMSEDE un utente normale non trova il codice da nessuna parte" (-not $c.Count) ($c -join ', ')
+Esito "collegato alla sede C e sede ricordata" ((ChiaveRd) -eq $n.chiaveC -and (Get-ItemProperty $reg -Name Sede -EA SilentlyContinue).Sede -eq $n.terza) (ChiaveRd)
+$tf -split "`r?`n" | Select-String 'FMSEDE|CustomActionSchedule\(Action=FmInstalla' | Select-Object -First 12 | ForEach-Object { Write-Host "  | $("$_".Replace($n.terza, '<TESTO DELLA SEDE>'))" }
+Esito "registro completo di msiexec: il testo della sede non c'e'" ($tf -match 'FmInstalla' -and $tf -match 'FMSEDE' -and -not $tf.Contains($n.terza))
+$c = @(Cerca $n.terza); Esito "con FMSEDE un utente normale non trova il codice da nessuna parte" (-not $c.Count) ($c -join ', ')
 $a = Get-Acl $reg; Esito "chiave di registro: solo SYSTEM e Administrators" ($a.AreAccessRulesProtected -and -not @($a.Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators' }).Count) (@($a.Access | % { "$($_.IdentityReference)" }) -join ', ')
-# codice nel NOME del file (pagina download): Windows Installer tiene il nome, e' noto. La stessa ricerca deve trovarlo
-Esito "stesso MSI col codice nel nome: uscita 0" ((MsiAdmin "/i `"$lav\Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi`"" "codice nel nome del file") -eq 0)
+# codice nel NOME del file (pagina download): Windows tiene il nome del file. La stessa ricerca deve trovarlo
+# (installazione da capo: se il prodotto c'e' gia' resta il nome del file di prima)
+Esito "disinstallazione: uscita 0" ((MsiAdmin "/x $codice" "disinstalla") -eq 0)
+Esito "disinstallando si toglie anche la chiave di registro" (-not (Test-Path $reg))
+for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Start-Sleep 5
+Esito "MSI col codice nel nome: uscita 0" ((MsiAdmin "/i `"$lav\Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi`"" "codice nel nome del file") -eq 0)
 $tn = "$(Get-Content -Raw ("registri\{0:00}-admin.log" -f $giro))"
 $c = @(Cerca $n.dedicata); Write-Host "CODICE NEL NOME DEL FILE, un utente normale lo trova in: $($c -join ', '); nel registro di msiexec: $($tn.Contains($n.dedicata))"
 Esito "confronto: col codice nel nome la stessa ricerca lo trova" ($c.Count -gt 0 -and $tn.Contains($n.dedicata))
