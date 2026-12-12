@@ -120,6 +120,24 @@ Esito "riparazione, reinstallazione e cambio sede da utente normale: tutte ferma
 Esito "RustDesk resta collegato alla stessa sede dopo i tentativi dell'utente" ((ChiaveRd) -eq $chiavePrima) (ChiaveRd)
 Write-Host "Codici di msiexec dell'utente normale: riparazione=$cRip reinstallazione=$cRein cambio-sede=$cSede"
 
+# === 4b) icona scaricata da un comando di prima, in una cartella coi permessi normali; poi un MSI che trova gia' il programma e
+# finisce senza rifare i collegamenti: la cartella si chiude, ma l'icona dei collegamenti che ci sono deve restare leggibile
+# si prova come fa Windows col collegamento (PrivateExtractIcons). Non con «type» di cmd: quello prima elenca la cartella, che e'
+# chiusa, e dice «Access is denied» anche se il file si legge
+Set-Content "$lav\icona.ps1" @'
+param($f)
+Add-Type -Namespace FM -Name Ico -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint PrivateExtractIconsW(string f, int i, int x, int y, IntPtr[] h, uint[] id, uint n, uint flags);'
+$h = New-Object IntPtr[] 1; $id = New-Object uint32[] 1
+$n = [FM.Ico]::PrivateExtractIconsW($f, 0, 32, 32, $h, $id, 1, 0)
+if ($n -eq 1 -and $h[0] -ne [IntPtr]::Zero) { exit 0 } else { exit 5 }
+'@ -Encoding ASCII
+function Icona-Normale($f) { Come-Normale "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File $lav\icona.ps1 $f" 60 }
+icacls $stato /reset /T | Out-Null; Remove-Item "$stato\fastmedia.ico" -Force -EA SilentlyContinue
+[IO.File]::WriteAllBytes("$stato\fastmedia.ico", [IO.File]::ReadAllBytes("$env:ProgramFiles\Fastmedia Assistenza\fastmedia.ico"))
+Esito "confronto: icona del comando di prima, si vede" ((Icona-Normale "$stato\fastmedia.ico") -eq 0)
+$cGen = MsiAdmin "/i `"$lav\rel.msi`" GENERICO=1" "generico, programma gia' presente"
+Esito "dopo un MSI che non rifa' i collegamenti l'icona si vede ancora" ($cGen -eq 0 -and (Get-Acl $stato).AreAccessRulesProtected -and (Icona-Normale "$stato\fastmedia.ico") -eq 0) $cGen
+
 # === 5) il codice dell'accesso diretto: dove lo puo' leggere un utente normale?
 Set-Content "$lav\cerca.cmd" @'
 @echo off
@@ -166,16 +184,6 @@ Write-Host "===== comando ====="; & ([scriptblock]::Create((Get-Content -Raw pro
 $ico = ((New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Fastmedia Assistenza.lnk").IconLocation) -replace ',\d+$', ''
 $regOk = @(Get-Content ricevuti.jsonl -EA SilentlyContinue | Where-Object { $_ -match '/registra' }).Count
 Esito "comando rilanciato dopo l'MSI: registrato" ($regOk -eq 1) $regOk
-# si prova come fa Windows col collegamento (PrivateExtractIcons). Non con «type» di cmd: quello prima elenca la cartella, che e'
-# chiusa, e dice «Access is denied» anche se il file si legge
-Set-Content "$lav\icona.ps1" @'
-param($f)
-Add-Type -Namespace FM -Name Ico -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint PrivateExtractIconsW(string f, int i, int x, int y, IntPtr[] h, uint[] id, uint n, uint flags);'
-$h = New-Object IntPtr[] 1; $id = New-Object uint32[] 1
-$n = [FM.Ico]::PrivateExtractIconsW($f, 0, 32, 32, $h, $id, 1, 0)
-if ($n -eq 1 -and $h[0] -ne [IntPtr]::Zero) { exit 0 } else { exit 5 }
-'@ -Encoding ASCII
-function Icona-Normale($f) { Come-Normale "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File $lav\icona.ps1 $f" 60 }
 $lnkIco = Icona-Normale $ico
 Esito "un utente normale estrae l'icona del collegamento" ($ico -eq "$stato\fastmedia.ico" -and $lnkIco -eq 0) "$ico -> $lnkIco"
 # confronto: la stessa icona coi permessi della cartella, com'era prima della correzione, non deve riuscire
