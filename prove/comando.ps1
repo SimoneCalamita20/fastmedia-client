@@ -34,6 +34,12 @@ function Comando($file, $come = "qui") {
 }
 # mentre gira il comando: da che cartella parte il programma scaricato, di chi e', chi ci puo' scrivere; e gli script che RustDesk lancia
 $osserva = Start-Job -ArgumentList "$PWD\osserva.txt" { param($f); $visti = @{}
+  # gli script dell'installazione durano un attimo: si segna ogni .bat e .vbs appena compare, invece di cercarli fra i processi
+  $g = foreach ($d in "$env:windir\Temp", $env:ProgramData) {
+    $w = New-Object IO.FileSystemWatcher($d, "*.*"); $w.IncludeSubdirectories = $true; $w.InternalBufferSize = 65536
+    Register-ObjectEvent $w Created -MessageData $f -Action { if ($EventArgs.FullPath -match '\.(bat|vbs|cmd)$') { Add-Content $Event.MessageData "SCRIPT|$($EventArgs.FullPath)" } } | Out-Null
+    $w.EnableRaisingEvents = $true; $w }
+  Add-Content $f "PRONTO"
   while ($true) {
     Get-CimInstance Win32_Process -EA SilentlyContinue | ForEach-Object {
       $c = "$($_.CommandLine)"; $e = "$($_.ExecutablePath)"
@@ -42,16 +48,17 @@ $osserva = Start-Job -ArgumentList "$PWD\osserva.txt" { param($f); $visti = @{}
         $n = @($a.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -notmatch 'SYSTEM|Administrators|CREATOR OWNER|TrustedInstaller' } | ForEach-Object { "$($_.IdentityReference)" })
         Add-Content $f "PROGRAMMA|$d|$($a.Owner)|$($n -join ',')"
       }
-      if ($c -match '([A-Za-z]:\\[^"]*\.(bat|vbs))' -and $c -match 'rustdesk|fastmedia' -and -not $visti[$matches[1]]) { $visti[$matches[1]] = 1; Add-Content $f "SCRIPT|$($matches[1])" }
     }
     Start-Sleep -Milliseconds 150
   } }
+for ($i = 0; $i -lt 60 -and -not (Test-Path osserva.txt); $i++) { Start-Sleep 1 }
+Esito "osservatore pronto" (Test-Path osserva.txt)
 function Osservati($tipo) { @(Get-Content osserva.txt -EA SilentlyContinue | Where-Object { $_ -like "$tipo|*" }) }
 function Controlla-Cartelle($system) {
   Osservati "PROGRAMMA" | ForEach-Object { Write-Host "  visto: $_" }; Osservati "SCRIPT" | ForEach-Object { Write-Host "  visto: $_" }
   $pr = @(Osservati "PROGRAMMA")
   Esito "il programma scaricato parte da una cartella di SYSTEM o Administrators, chiusa agli altri" ($pr.Count -ge 1 -and -not @($pr | Where-Object { $_ -notmatch '\|[^|]*(SYSTEM|Administrators)\|$' }).Count) ($pr -join ' ; ')
-  if ($system) { Esito "da SYSTEM nessuno script di installazione parte da C:\Windows\Temp" (-not @(Osservati "SCRIPT" | Where-Object { $_ -match '\\Windows\\Temp\\' }).Count) ((Osservati "SCRIPT") -join ' ; ')
+  if ($system) { Esito "da SYSTEM nessuno script di installazione parte da C:\Windows\Temp" (@(Osservati "SCRIPT" | Where-Object { $_ -match 'rustdesk|fastmediaassistenza' }).Count -ge 1 -and -not @(Osservati "SCRIPT" | Where-Object { $_ -match '\\Windows\\Temp\\' }).Count) ((Osservati "SCRIPT") -join ' ; ')
     Esito "cartella temporanea di SYSTEM: chiusa agli altri utenti" ((Test-Path "$stato\temp") -and (Chiusa "$stato\temp")) }
   Esito "ProgramData\Fastmedia: chiusa agli altri utenti" ((Test-Path $stato) -and (Chiusa $stato)) ((Normali $stato) -join ', ')
   Esito "nessuna cartella di lavoro rimasta" (-not @(Get-ChildItem $stato -Directory -Filter 'lavoro-*' -EA SilentlyContinue).Count)
