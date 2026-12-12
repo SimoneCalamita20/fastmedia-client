@@ -166,7 +166,7 @@ try {
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm3'; $marchioSha = 'B058BA5CD4BC7F3E21E01D16910E591F9995D0FE985BA27FD4D7A0086057956B'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = '8F61ED240A734CF1DC4E201889C73F6127FD798478E1FCFBCA6165DA2124CF15'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -410,10 +410,10 @@ if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
     $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' -and $_.GetValue('WindowsInstaller') -eq 1 -and $_.GetValue('DisplayName') -eq 'RustDesk' } | ForEach-Object { $_.PSChildName })
   try {
     if ($msiRd.Count) {
-      foreach ($g in $msiRd) { $q = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -ArgumentList "/x $g /qn /norestart REBOOT=ReallySuppress" -PassThru; $null = $q.WaitForExit(300000) }
+      if (-not $fmDentroMsi) { foreach ($g in $msiRd) { $q = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -ArgumentList "/x $g /qn /norestart REBOOT=ReallySuppress" -PassThru; $null = $q.WaitForExit(300000) } }
     } else { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) }
   } catch {}
-  for ($i = 0; $i -lt 30 -and -not ($msiRd.Count -and $false) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
+  for ($i = 0; $i -lt 30 -and -not ($msiRd.Count -and $fmDentroMsi) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
   if (Get-Service -Name RustDesk -ErrorAction SilentlyContinue) { Write-Host "RustDesk non si e' disinstallato: resta fermo e disattivato" }
   Start-Service -Name $svcName -ErrorAction SilentlyContinue
 }

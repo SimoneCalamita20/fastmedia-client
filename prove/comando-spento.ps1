@@ -410,10 +410,10 @@ if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
     $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' -and $_.GetValue('WindowsInstaller') -eq 1 -and $_.GetValue('DisplayName') -eq 'RustDesk' } | ForEach-Object { $_.PSChildName })
   try {
     if ($msiRd.Count) {
-      foreach ($g in $msiRd) { $q = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -ArgumentList "/x $g /qn /norestart REBOOT=ReallySuppress" -PassThru; $null = $q.WaitForExit(300000) }
+      if (-not $fmDentroMsi) { foreach ($g in $msiRd) { $q = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -ArgumentList "/x $g /qn /norestart REBOOT=ReallySuppress" -PassThru; $null = $q.WaitForExit(300000) } }
     } else { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) }
   } catch {}
-  for ($i = 0; $i -lt 30 -and -not ($msiRd.Count -and $false) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
+  for ($i = 0; $i -lt 30 -and -not ($msiRd.Count -and $fmDentroMsi) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
   if (Get-Service -Name RustDesk -ErrorAction SilentlyContinue) { Write-Host "RustDesk non si e' disinstallato: resta fermo e disattivato" }
   Start-Service -Name $svcName -ErrorAction SilentlyContinue
 }

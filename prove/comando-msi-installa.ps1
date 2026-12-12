@@ -1,6 +1,7 @@
 # Fastmedia Assistenza Remota - installazione dall'MSI. Sede: Sede Comando 59
 # La lancia l'MSI come SYSTEM. Registro: C:\Windows\Temp\fastmedia-rustdesk.log
 $ErrorActionPreference = "Stop"
+$fmDentroMsi = $true   # lavoro 68: il comando lanciato da qui non deve avviare una seconda installazione di Windows
 $fmSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
 $fmStato = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "Fastmedia"; $work = ""; $fmTemp0 = $env:TEMP; $fmTmp0 = $env:TMP
 function Fm-Collegamento($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; return [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) }
@@ -163,7 +164,7 @@ $installatoOra = $false
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm3'; $marchioSha = 'B058BA5CD4BC7F3E21E01D16910E591F9995D0FE985BA27FD4D7A0086057956B'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = '8F61ED240A734CF1DC4E201889C73F6127FD798478E1FCFBCA6165DA2124CF15'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -278,7 +279,7 @@ if ($vecchia -and $marchioRel) {
   # non si poteva controllare): RustDesk non si aggiorna
   Scrivi "RustDesk resta la versione '$installata' (questo MSI contiene FastmediaAssistenza)"
 } elseif ($vecchia) {
-  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "B058BA5CD4BC7F3E21E01D16910E591F9995D0FE985BA27FD4D7A0086057956B") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
+  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "8F61ED240A734CF1DC4E201889C73F6127FD798478E1FCFBCA6165DA2124CF15") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
   Scrivi "Installo RustDesk $ver (prima: '$installata')"
   $inst = Start-Process -FilePath $setup -ArgumentList "--silent-install" -PassThru
   for ($i = 0; $i -lt 90; $i++) {
