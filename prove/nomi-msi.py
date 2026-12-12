@@ -18,9 +18,17 @@ def chiave(n): return base64.b64encode(hashlib.sha256(b"chiave finta " + n.encod
 def codice(n): return base64.urlsafe_b64encode(hashlib.sha256(b"codice finto " + n.encode()).digest()[:18]).decode()
 
 
+def config(host, chiave, api):
+    """Stringa di «--config», come config_string() della console."""
+    import json
+    j = json.dumps({"host": host, "relay": host, "api": api, "key": chiave}, separators=(",", ":"))
+    return base64.b64encode(j.encode()).decode().translate(str.maketrans("+/", "-_"))[::-1]
+
+
 if __name__ == "__main__":
     h = lambda n: f"sede-{n}.prova.invalid"  # noqa: E731
     print("interna=" + testo(h("a"), chiave("a"), "https://" + h("a"), codice("a"), True))
     print("dedicata=" + testo(h("b"), chiave("b"), "https://" + h("b"), codice("b")))
+    print("configA=" + config(h("a"), chiave("a"), "https://" + h("a")))
     print("solo=" + testo(h("a"), chiave("a"), "https://" + h("a"), "", True))
     print("chiaveA=" + chiave("a")); print("chiaveB=" + chiave("b")); print("chiaveX=" + chiave("x")); print("codiceA=" + codice("a"))

@@ -1,4 +1,4 @@
-# Prove su Windows dell'MSI unico (runner gia' isolato dalla produzione: prove/isola.ps1). CASO sceglie la prova.
+﻿# Prove su Windows dell'MSI unico (runner gia' isolato dalla produzione: prove/isola.ps1). CASO sceglie la prova.
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 $errori = @(); $log = "$env:windir\Temp\fastmedia-rustdesk.log"
 $rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"; $fm = "$env:ProgramFiles\FastmediaAssistenza\FastmediaAssistenza.exe"
@@ -95,7 +95,7 @@ switch ($env:CASO) {
   $exe = "$env:TEMP\FastmediaInstalla.exe"; Copy-Item msi/FastmediaInstalla.exe $exe
   foreach ($x in @("$a.msi", "$a(1).msi", "$a (12).msi", "$a-1.msi", "$a - Copia.msi", "copia di $a.msi")) {
     $p = Start-Process $exe "leggi-nome --msi `"C:\x\$x`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
-    Esito "nome: $($x -replace '(?<=licensed-.{6})[^ (.]*(?=.*$)','…')" ($p.ExitCode -eq 0 -and (Get-Content -Raw "$env:TEMP\nome.txt") -like "sede-a.prova.invalid|https://sede-a.prova.invalid|$($n.chiaveA)|$($n.codiceA)|True|*")
+    Esito "nome: $($x.Replace($n.interna, '...'))" ($p.ExitCode -eq 0 -and (Get-Content -Raw "$env:TEMP\nome.txt") -like "sede-a.prova.invalid|https://sede-a.prova.invalid|$($n.chiaveA)|$($n.codiceA)|True|$($n.configA)")
   }
   $f = File-Msi "Fastmedia-Assistenza.msi" "qualsiasi.msi"
   Esito "winget (GENERICO=1): programma senza sede, niente console" ((Msi "/i `"$f`" GENERICO=1") -eq 0 -and (Servizio RustDesk) -eq "Running" -and -not (Chiave RustDesk) -and -not (Test-Path ricevuti.jsonl))
