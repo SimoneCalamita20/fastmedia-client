@@ -1,0 +1,31 @@
+# Prova solo l'isolamento dalla produzione (prove/isola.ps1): qui non si installa e non si apre nessun programma.
+name: Prova isolamento
+on:
+  push:
+    branches: [msi-unico]
+    paths: ["prove/isola.ps1", ".github/workflows/prova-isolamento.yml"]
+permissions:
+  contents: read
+jobs:
+  isolamento:
+    runs-on: windows-2022
+    steps:
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          $veri = @([Net.Dns]::GetHostAddresses("rustdesk.fastmedia.it")) | ForEach-Object { $_.IPAddressToString }
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+          ($veri -join "`n") | Set-Content "$env:RUNNER_TEMP\veri.txt"
+      - name: Nomi e indirizzi veri non raggiungibili, GitHub si
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($d in @("rustdesk.fastmedia.it", "support.fastmedia.it", "hub.fastmedia.it") + @(Get-Content "$env:RUNNER_TEMP\veri.txt")) {
+            $t = New-Object Net.Sockets.TcpClient; $ok = $false
+            try { $ok = $t.ConnectAsync($d, 443).Wait(5000) -and $t.Connected } catch {}
+            $t.Close(); if ($ok) { throw "si raggiunge ancora una destinazione di produzione" }
+          }
+          Invoke-WebRequest -UseBasicParsing https://github.com -TimeoutSec 30 | Out-Null
+          Write-Host "OK: produzione non raggiungibile, GitHub raggiungibile"
