@@ -92,25 +92,40 @@ switch -Regex ($env:CASO) {
 }
 "^tecnici$" {
   $app = "FastmediaAssistenza"; Modo "console"
-  $f = InstallaExe "msi/programmi/FastmediaAssistenza.exe" $app
-  Esito "installato col nome della console" (Test-Path $prog[$app])
-  Get-ChildItem "Registry::HKEY_CLASSES_ROOT" -EA SilentlyContinue | Where-Object { $_.PSChildName -match '^\.?(rustdesk|fastmediaassistenza)$' } | ForEach-Object { Write-Host "  schema: $($_.PSChildName)" }
+  if (Test-Path msi/Fastmedia-Tecnici-marchio.msi) {
+    $f = "$env:TEMP\Fastmedia-Tecnici-marchio-licensed-$($n.finestra).msi"; Copy-Item msi/Fastmedia-Tecnici-marchio.msi $f
+    $p = Start-Process msiexec.exe -ArgumentList "/i `"$f`" /qn" -PassThru; $p.WaitForExit(900000) | Out-Null; Esito "MSI dei tecnici col marchio installato" ($p.ExitCode -eq 0) $p.ExitCode
+  } else {
+    InstallaExe "msi/programmi/FastmediaAssistenza.exe" $app | Out-Null
+    # come fa l'MSI (e il comando «Altri modi» della pagina): --config da amministratore
+    & $prog[$app] --config (Config 'http://127.0.0.1:8800') | Out-Null; Start-Sleep 4
+  }
+  Impostazioni $app "dopo l'installazione"
+  Esito "il servizio usa la console come server API" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'")
   $k = "Registry::HKEY_CLASSES_ROOT\fastmediaassistenza\shell\open\command"
   Esito "schema fastmediaassistenza:// registrato" ((Test-Path $k) -and (Get-Item $k).GetValue("") -match 'FastmediaAssistenza\.exe')
   Esito "rustdesk:// NON registrato dal programma col marchio" (-not (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk"))
-  Impostazioni $app "dopo --silent-install"
-  # come fa l'MSI (e il comando «Altri modi» della pagina): --config da amministratore
-  & $prog[$app] --config (Config 'http://127.0.0.1:8800') | Out-Null; Start-Sleep 4; Impostazioni $app "dopo --config"
-  Esito "il servizio usa la console come server API" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'")
   Chiudi $app; Locale $app $false; Apri $app "tecnici-1-da-accedere"
-  Clic 606 466; Start-Sleep 5; Foto "tecnici-1b-finestra-di-accesso"
-  # rubrica con un accesso valido (finto)
-  Chiudi $app; Locale $app $true; $t = "$env:APPDATA\$app\config\$($app)_local.toml"
-  [IO.File]::WriteAllText($t, [IO.File]::ReadAllText($t).Replace("accessofintodiprima", "tokenfintodiprova")); Apri $app "tecnici-2-rubrica"
-  # «Collegati» della console
-  Start-Process "fastmediaassistenza://connect/320000001@sede-a.prova.invalid?key=$([uri]::EscapeDataString($n.chiaveA))&password=passwordfinta"
-  Start-Sleep 12; Foto "tecnici-3-collegati"
-  Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
+  # utente e password (finti: qui la console e' prove/api-finta.py, quindi niente codice dei due passaggi)
+  Clic 606 466; Start-Sleep 4; Foto "tecnici-2-finestra-di-accesso"
+  Clic 520 291; Scrivi "tecnico.prova"; Clic 500 344; Scrivi "passwordfinta"; Clic 500 402; Start-Sleep 8; Foto "tecnici-3-entrato-con-password"
+  Esito "entrato con utente e password" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -eq 'POST /api/login -> 200' }).Count -eq 1)
+  Clic 420 330; Start-Sleep 3; Foto "tecnici-4-scelta-rubrica"; Clic 320 420; Start-Sleep 6; Foto "tecnici-5-rubrica-clienti"
+  # «Collegati» dalla rubrica: doppio clic sul primo PC
+  Clic 530 350; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Clic 530 350; Start-Sleep -m 50
+  [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
+  # Microsoft: il programma apre il browser e aspetta; la pagina finta dice subito di si'
+  Chiudi $app; Locale $app $false; Remove-Item oidc.txt -EA SilentlyContinue; Apri $app "tecnici-7-prima-di-microsoft"
+  Clic 606 466; Start-Sleep 4; Clic 500 475; Start-Sleep 15; Foto "tecnici-8-entrato-con-microsoft"
+  Esito "entrato con «Continua con Microsoft» (console finta)" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -match 'auth-query.* -> 200' }).Count -ge 1)
+  Get-Process msedge, chrome, firefox -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue
+  # «Collegati» della console, col programma chiuso e poi aperto
+  foreach ($g in "chiuso", "aperto") {
+    if ($g -eq "chiuso") { Chiudi $app }
+    Start-Process "fastmediaassistenza://connect/320000001@sede-a.prova.invalid?key=$([uri]::EscapeDataString($n.chiaveA))&password=passwordfinta"
+    Start-Sleep 14; Foto "tecnici-9-collegati-dalla-console-programma-$g"
+  }
+  Chiamate | ForEach-Object { $_ -replace 'auth-query\S*', 'auth-query' } | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
   # chi ha gia' il RustDesk ufficiale: i due programmi insieme
   $id = Id $prog[$app]; InstallaExe "msi/programmi/rustdesk-1.5.3-x86_64.exe" "RustDesk" | Out-Null; $id2 = Id $prog.RustDesk
   Write-Host "due programmi insieme: stesso ID = $($id -eq $id2); servizi: $((Get-Service RustDesk, FastmediaAssistenza -EA SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Status)" }) -join ', ')"
@@ -124,7 +139,7 @@ switch -Regex ($env:CASO) {
   Start-Process $f; for ($i = 0; $i -lt 40 -and -not (Finestra $app); $i++) { Start-Sleep 1 }
   Start-Sleep 5; [W]::MoveWindow((Finestra $app).MainWindowHandle, 10, 10, 980, 680, $true) | Out-Null; Start-Sleep 12; Foto "installa-1-file-aperto"
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
-  Clic 118 470; Start-Sleep 12; Foto "installa-2-dopo-installa"
+  Clic 118 640; Start-Sleep 8; Foto "installa-2-pagina-installa"
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
   Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
 }

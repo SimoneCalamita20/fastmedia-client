@@ -337,7 +337,11 @@ namespace Fastmedia
         {
             var release = Arg("release");   // piena solo nel pacchetto col programma col marchio
             var cera = File.Exists(RdExe) || File.Exists(FmExe);
-            var conMarchio = !tecnici && (release != "" || File.Exists(FmExe));   // mai i due programmi insieme: avrebbero lo stesso ID
+            // mai i due programmi insieme: avrebbero lo stesso ID. Il pacchetto dei tecnici col RustDesk ufficiale serve a chi vuole
+            // proprio quello: se c'e' FastmediaAssistenza ci si ferma e lo si dice, senza toccare niente
+            if (tecnici && release == "" && File.Exists(FmExe))
+                throw new Fermo("Su questo PC c'e' FastmediaAssistenza. Per tornare a RustDesk disinstalla prima FastmediaAssistenza da App installate, poi riapri questo file.");
+            var conMarchio = release != "" || File.Exists(FmExe);
             if (conMarchio && File.Exists(RdExe))
             {
                 // RustDesk si toglie solo se alla fine FastmediaAssistenza ha lo stesso ID; nel dubbio si resta su RustDesk

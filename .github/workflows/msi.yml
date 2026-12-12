@@ -4,7 +4,7 @@ name: MSI unico
 on:
   workflow_dispatch:
   push:
-    branches: [msi-unico]
+    branches: [msi-unico, finestra]
     paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, system, cartelle, documento, sicurezza]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
@@ -75,3 +75,38 @@ jobs:
           path: registri
           if-no-files-found: ignore
           retention-days: 7
+
+  # Le finestre dei byte DA PUBBLICARE: installa con l'MSI, apre il programma e salva le foto (vanno guardate).
+  finestra:
+    needs: costruisci
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: [cliente-marchio, tecnici]
+    steps:
+      # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: msi-release
+          path: msi
+      - name: Prova e foto
+        shell: powershell
+        env:
+          CASO: ${{ matrix.caso }}
+        run: ./prove/finestra.ps1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: foto-${{ matrix.caso }}
+          path: foto
+          if-no-files-found: ignore
+          retention-days: 30

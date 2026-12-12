@@ -117,7 +117,7 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza.msi" "rinominato.msi"
   Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$cartella\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
-  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "3.0.2" -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
+  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "3.0.3" -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
   Esito "segno del vecchio MSI rispettato: disinstallando RustDesk si toglie" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Esito "RustDesk tolto" (-not (Test-Path $rd))
 }
@@ -163,6 +163,22 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-RustDesk-Tecnici-licensed-$($n.solo).msi"
   Esito "tecnici: RustDesk reimpostato, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and -not (Test-Path ricevuti.jsonl))
   Esito "tecnici: collegamento suo, niente Hub" ((Test-Path "$menu\RustDesk Fastmedia.lnk") -and -not (Test-Path "$menu\Fastmedia Hub.url"))
+}
+"tecnici-marchio" {
+  # tecnico che ha gia' RustDesk: passa a FastmediaAssistenza con lo stesso ID e con la console come server API
+  $id = RustDesk-Di-Prima $n.chiaveX
+  $f = File-Msi "Fastmedia-Tecnici-marchio.msi" "Fastmedia-Tecnici-marchio-licensed-$($n.solo).msi"
+  Esito "tecnici col marchio sopra RustDesk: uscita 0, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and -not (Test-Path ricevuti.jsonl))
+  Esito "stesso ID, RustDesk tolto, servizio acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm)"
+  $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config\FastmediaAssistenza2.toml"
+  Esito "server della sede Fastmedia e console come server API" ((Chiave FastmediaAssistenza) -eq $n.chiaveA -and $t -match "api-server = 'https://console.prova.invalid'")
+  Esito "collegamenti: solo quelli del programma, niente Hub" (-not (Test-Path "$menu\RustDesk Fastmedia.lnk") -and -not (Test-Path "$menu\Fastmedia Hub.url") -and (Test-Path "$env:PUBLIC\Desktop\FastmediaAssistenza.lnk"))
+  $u = File-Msi "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-RustDesk-Tecnici-licensed-$($n.solo).msi"
+  Esito "poi l'MSI dei tecnici col RustDesk ufficiale: si ferma, non mette due programmi" ((Msi "/i `"$u`"") -eq 1603 -and -not (Test-Path $rd) -and (Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and @(Prodotti).Count -eq 1)
+  # tornare indietro come dice la pagina: via il pacchetto e il programma, poi l'MSI di oggi
+  Esito "disinstallato il pacchetto: il programma resta (ha preso il posto di RustDesk)" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm))
+  $x = Start-Process $fm "--uninstall" -PassThru; for ($i = 0; $i -lt 60 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
+  Esito "poi si torna a RustDesk" (-not (Test-Path $fm) -and (Msi "/i `"$u`"") -eq 0 -and (Servizio RustDesk) -eq "Running" -and (Chiave RustDesk) -eq $n.chiaveA)
 }
 "system" {
   # come GPO, Intune e Atera: msiexec lanciato da SYSTEM, percorso lungo
