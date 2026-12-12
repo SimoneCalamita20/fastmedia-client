@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Costruisce i pacchetti MSI di Fastmedia Assistenza Remota (pacchetti.json), sempre uguali byte per byte.
+
+Uso: costruisci.py CARTELLA_PROGRAMMI FastmediaInstalla.exe CARTELLA_USCITA
+Servono wixl, msibuild e msiinfo (pacchetti wixl e msitools). In CARTELLA_PROGRAMMI ci sono gli .exe ufficiali: si
+controlla la loro impronta. Riproducibile: identificativi ricavati da nomi e contenuto (mai a caso), date dei file e del
+pacchetto fisse. La sede NON e' qui dentro: e' nel nome che la console da' al file quando lo si scarica.
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from xml.sax.saxutils import escape
+
+QUI = os.path.dirname(os.path.abspath(__file__))
+DATA = 1704067200   # 01/01/2024: data fissa dei file nel pacchetto
+SPAZIO = uuid.UUID("0b1f6f0e-2f53-4d0c-9a53-6a7d1e0c9b61")
+
+
+def guid(*pezzi):
+    return str(uuid.uuid5(SPAZIO, "|".join(pezzi))).upper()
+
+
+def sha(f):
+    return hashlib.sha256(open(f, "rb").read()).hexdigest()
+
+
+def wxs(nome_file, p, prog, ver, contenuto):
+    tecnici = bool(p.get("tecnici"))
+    x = lambda t: escape(t, {'"': "&quot;"})  # noqa: E731
+    marchio = p["programma"] == "marchio"
+    apri = r"FastmediaAssistenza\FastmediaAssistenza.exe" if marchio else r"RustDesk\rustdesk.exe"
+    arg = (f'installa --programma "{prog["file"]}" --impronta {prog["sha256"]} --versione {prog["versione"]} '
+           + (f'--release {prog["release"]} ' if marchio else "") + ("--variante tecnici " if tecnici else "")
+           + '--generico "[GENERICO]" --console "[FMCONSOLE]" --sede "[FMSEDE]" --msi "[OriginalDatabase]"')
+    dis = "disinstalla" + (" --variante tecnici" if tecnici else "")
+    c = lambda i, f, corto: (f'<Component Id="{i}" Guid="{guid("file", f)}" Win64="yes"><File Id="F{i}" Source="{f}" '  # noqa: E731
+                             f'Name="{corto}|{f}" KeyPath="yes"/></Component>')
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="{guid("prodotto", nome_file, ver, contenuto)}" Name="{x(p["nome"])}" Language="1040" Codepage="1252" Version="{ver}" Manufacturer="Fastmedia srl" UpgradeCode="{p["upgrade"]}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" SummaryCodepage="1252" Description="{x(p["nome"])}"/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Sul computer c'e' gia' una versione piu' nuova di Fastmedia Assistenza Remota."/>
+    <Media Id="1" Cabinet="fm.cab" EmbedCab="yes"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPCONTACT" Value="Fastmedia srl - 071-2901106"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://www.fastmedia.it"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="FMASSIST|Fastmedia Assistenza">
+          {c("Programma", prog["file"], "FMASSIST.EXE" if marchio else "RUSTDESK.EXE")}
+          {c("Installa", "FastmediaInstalla.exe", "FMINST.EXE")}
+          {c("Icona", "fastmedia.ico", "FASTMED.ICO")}
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Tutto" Level="1"><ComponentRef Id="Programma"/><ComponentRef Id="Installa"/><ComponentRef Id="Icona"/></Feature>
+    <CustomAction Id="FmInstalla" FileKey="FInstalla" ExeCommand="{x(arg)}" Execute="deferred" Impersonate="no" Return="check"/>
+    <CustomAction Id="FmDisinstalla" FileKey="FInstalla" ExeCommand="{dis}" Execute="deferred" Impersonate="no" Return="ignore"/>
+    <CustomAction Id="FmEx" Property="FMEXPLORER" Value="[WindowsFolder]explorer.exe"/>
+    <CustomAction Id="FmApri" Property="FMEXPLORER" ExeCommand="&quot;[ProgramFiles64Folder]{apri}&quot;" Execute="immediate" Return="asyncNoWait"/>
+    <InstallExecuteSequence>
+      <Custom Action="FmDisinstalla" After="UnpublishFeatures">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="FmInstalla" After="InstallFiles">NOT REMOVE</Custom>
+      <Custom Action="FmEx" Before="InstallInitialize"/>
+      <Custom Action="FmApri" After="InstallFinalize">NOT REMOVE AND UILevel &gt; 3</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
+'''
+
+
+def riga(tab, **campi):
+    """Una riga in una tabella dell'MSI (le tabelle ci sono gia', vuote: le crea wixl). Solo lettere ASCII."""
+    v = lambda x: str(x) if isinstance(x, int) else "'" + x + "'"  # noqa: E731
+    return (f"INSERT INTO `{tab}` (" + ", ".join(f"`{k}`" for k in campi) + ") VALUES (" + ", ".join(v(x) for x in campi.values()) + ")")
+
+
+def uguale_sempre(msi, pacchetto_id):
+    """Date fisse nel riepilogo del pacchetto e nelle cartelle del contenitore OLE; identificativo del pacchetto fisso."""
+    b = bytearray(open(msi, "rb").read())
+    import struct
+    ft = struct.pack("<Q", (DATA + 11644473600) * 10**7)
+    sett = 1 << struct.unpack_from("<H", b, 30)[0]
+    fat, n = [], struct.unpack_from("<I", b, 44)[0]
+    difat = list(struct.unpack_from("<109I", b, 76))
+    s = struct.unpack_from("<I", b, 68)[0]
+    while s < 0xFFFFFFFC:
+        blocco = struct.unpack_from(f"<{sett // 4}I", b, (s + 1) * sett)
+        difat += blocco[:-1]
+        s = blocco[-1]
+    for s in difat[:n]:
+        fat += struct.unpack_from(f"<{sett // 4}I", b, (s + 1) * sett)
+    s = struct.unpack_from("<I", b, 48)[0]
+    while s < 0xFFFFFFFC:   # cartelle: data di creazione e di modifica
+        for o in range((s + 1) * sett, (s + 2) * sett, 128):
+            b[o + 100:o + 116] = bytes(16)
+        s = fat[s]
+    i = b.find(bytes.fromhex("e0859ff2f94f6810ab9108002b27b3d9"))   # riepilogo: proprieta' 12 (creato), 13 (salvato), 11 (stampato)
+    assert i > 0, "riepilogo non trovato"
+    base = i - 28
+    sez = base + struct.unpack_from("<I", b, i + 16)[0]
+    visti = set()
+    for k in range(struct.unpack_from("<I", b, sez + 4)[0]):
+        pid, off = struct.unpack_from("<II", b, sez + 8 + 8 * k)
+        tipo = struct.unpack_from("<I", b, sez + off)[0]
+        if tipo == 64:
+            b[sez + off + 4:sez + off + 12] = ft
+        elif pid == 9:
+            lung = struct.unpack_from("<I", b, sez + off + 4)[0]
+            v = ("{" + pacchetto_id + "}").encode()
+            assert tipo == 30 and lung == len(v) + 1, "identificativo del pacchetto non atteso"
+            b[sez + off + 8:sez + off + 8 + len(v)] = v
+            visti.add(9)
+    assert 9 in visti, "identificativo del pacchetto non trovato"
+    open(msi, "wb").write(b)
+
+
+def costruisci(programmi, installa, uscita):
+    conf = json.load(open(os.path.join(QUI, "pacchetti.json"), encoding="utf-8"))
+    ver = conf["versione"]
+    os.makedirs(uscita, exist_ok=True)
+    righe = []
+    for nome_file, p in conf["pacchetti"].items():
+        prog = conf[p["programma"]]
+        exe = os.path.join(programmi, prog["file"])
+        if sha(exe) != prog["sha256"]:
+            raise SystemExit(f"{prog['file']}: impronta diversa da pacchetti.json")
+        contenuto = hashlib.sha256((prog["sha256"] + sha(installa) + sha(__file__) + json.dumps(p, sort_keys=True)).encode()).hexdigest()
+        with tempfile.TemporaryDirectory(dir=uscita) as t:
+            for da, a in ((exe, prog["file"]), (installa, "FastmediaInstalla.exe"), (os.path.join(QUI, "fastmedia.ico"), "fastmedia.ico")):
+                shutil.copyfile(da, os.path.join(t, a))
+                os.chmod(os.path.join(t, a), 0o644)
+                os.utime(os.path.join(t, a), (DATA, DATA))
+            open(os.path.join(t, "fm.wxs"), "w", encoding="utf-8").write(wxs(nome_file, p, prog, ver, contenuto))
+            env = dict(os.environ, TZ="UTC", LC_ALL="C.UTF-8")
+            subprocess.run(["wixl", "-a", "x64", "-o", "fm.msi", "fm.wxs"], cwd=t, env=env, check=True)
+            msi = os.path.join(t, "fm.msi")
+            sql = [
+                # proprieta' accettate anche quando chi installa non e' amministratore e conferma con UAC
+                "UPDATE `Property` SET `Value` = 'FMSEDE;FMCONSOLE;GENERICO;WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;"
+                "WIX_UPGRADE_DETECTED' WHERE `Property` = 'SecureCustomProperties'",
+                # la versione di prima si toglie dentro la transazione: se quella nuova si ferma, Windows la rimette
+                "UPDATE `InstallExecuteSequence` SET `Sequence` = 1501 WHERE `Action` = 'RemoveExistingProducts'"]
+            # quello che si legge nella finestra mentre lavora, e al posto dell'errore 1722 «problema con questo pacchetto»
+            sql += [riga("ActionText", Action="FmInstalla", Description="Installo il programma di assistenza e lo collego a Fastmedia: ci vuole qualche minuto"),
+                    riga("ActionText", Action="FmDisinstalla", Description="Tolgo il programma di assistenza"),
+                    riga("Error", Error=1722, Message="Installazione fermata: il computer resta com era prima. Il motivo si legge in fondo al file "
+                         "C:\\Windows\\Temp\\fastmedia-rustdesk.log. Per aiuto: Fastmedia, 071-2901106.")]
+            if not p.get("tecnici"):   # collegamento «Fastmedia Hub» nel menu Start: lo mette e lo toglie Windows Installer
+                sql += [riga("IniFile", IniFile="Hub" + k, FileName="FMHUB.URL|Fastmedia Hub.url", DirProperty="ProgramMenuFolder",
+                             Section="InternetShortcut", Key=k, Value=v, Action=0, Component_="Icona")
+                        for k, v in (("URL", "https://hub.fastmedia.it/"), ("IconFile", "[#FIcona]"), ("IconIndex", "0"))]
+                sql += [riga("InstallExecuteSequence", Action="RemoveIniValues", Sequence=3100),
+                        riga("InstallExecuteSequence", Action="WriteIniValues", Sequence=4100)]
+            for q in sql:
+                subprocess.run(["msibuild", msi, "-q", q], check=True, env=env)
+            uguale_sempre(msi, guid("pacchetto", nome_file, ver, contenuto))
+            os.replace(msi, os.path.join(uscita, nome_file))
+        righe.append(f"{sha(os.path.join(uscita, nome_file))}  {nome_file}")
+    open(os.path.join(uscita, "SHA256SUMS.txt"), "w").write("\n".join(righe) + "\n")
+    print("\n".join(righe))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit(__doc__)
+    costruisci(*sys.argv[1:])

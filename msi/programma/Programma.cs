@@ -1,0 +1,467 @@
+// FastmediaInstalla.exe - lo lancia il pacchetto MSI di Fastmedia Assistenza Remota, come SYSTEM.
+// Installa (o aggiorna) il programma di assistenza che sta accanto, lo collega alla sede scritta nel nome del file .msi e,
+// se c'e' il codice, attiva l'accesso diretto dei tecnici. Non scarica e non esegue codice dalla rete, con una sola eccezione:
+// lo script del «controllo giornaliero», per i soli clienti che lo hanno acceso (vedi ControlloGiornaliero).
+// Registro di tutto quello che fa: C:\Windows\Temp\fastmedia-rustdesk.log
+// Le regole sono quelle del comando dell'accesso diretto della console (Decisioni 52, 55, 56, 58, lavoro 59).
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+namespace Fastmedia
+{
+    /// <summary>Ci si ferma con un motivo scritto nel registro; il PC resta com'era.</summary>
+    internal sealed class Fermo : Exception { public Fermo(string motivo) : base(motivo) { } }
+
+    internal static class Programma
+    {
+        private const string RD = "RustDesk", FM = "FastmediaAssistenza";
+        private static readonly string RdExe = Path.Combine(Sis.Programmi, @"RustDesk\rustdesk.exe");
+        private static readonly string FmExe = Path.Combine(Sis.Programmi, @"FastmediaAssistenza\FastmediaAssistenza.exe");
+        private static readonly string SegnoRd = Path.Combine(Sis.Stato, "rustdesk-da-msi.txt");
+        private static readonly string SegnoFm = Path.Combine(Sis.Stato, "fastmediaassistenza-da-msi.txt");
+        private static readonly string SegnoRelease = Path.Combine(Sis.Stato, "programma-release.txt");
+        private static readonly string SegnoConfig = Path.Combine(Sis.Stato, "configurazione-sede.txt");
+        private static readonly string FileSegreto = Path.Combine(Sis.CartellaSegreta, "pc-segreto.txt");
+        private const string AttivitaGiro = "Fastmedia Assistenza - controllo giornaliero";
+        private const string ChiaveRegistro = @"SOFTWARE\Fastmedia\Assistenza";
+
+        private static Dictionary<string, string> arg;
+        private static bool tecnici;
+        private static string Arg(string n) { string v; return arg.TryGetValue(n, out v) ? v : ""; }
+
+        // programma in uso (RustDesk ufficiale o FastmediaAssistenza) e stato del passaggio dall'uno all'altro
+        private static string app = RD, exe = RdExe, idVecchio = "";
+        private static bool togliUfficiale, migra;
+        private static readonly List<string> creati = new List<string>();
+
+        private static int Main(string[] a)
+        {
+            arg = new Dictionary<string, string>();
+            for (var i = 1; i + 1 < a.Length; i += 2) arg[a[i].TrimStart('-')] = a[i + 1];
+            tecnici = Arg("variante") == "tecnici";
+            // solo per le prove: una console finta su questo stesso PC. Nessun altro indirizzo si accetta.
+            if (Regex.IsMatch(Arg("console"), "^http://127\\.0\\.0\\.1:[0-9]{1,5}\\z")) Sis.Console = Arg("console");
+            try
+            {
+                switch (a.Length > 0 ? a[0] : "")
+                {
+                    case "installa": Installa(); return 0;
+                    case "disinstalla": Disinstalla(); return 0;
+                    case "leggi-nome":   // per le prove: legge il nome e scrive quello che ha capito, senza toccare il PC
+                        var s = Sede.DalNome(Arg("msi"));
+                        File.WriteAllText(Arg("scrivi"), s == null ? "non valido" : string.Join("|", s.Host, s.Api, s.Chiave, s.Codice, s.Interna, s.Config()));
+                        return s == null ? 1 : 0;
+                    default: return 2;
+                }
+            }
+            catch (Fermo e) { Sis.Scrivi("FERMO: " + e.Message); return 1603; }
+            catch (Exception e)
+            {
+                Sis.Scrivi("ERRORE: " + e);
+                // un errore a meta' del passaggio non deve lasciare il PC senza programma: RustDesk torna com'era
+                try { if (togliUfficiale) RimettiUfficiale(); } catch (Exception e2) { Sis.Scrivi("ERRORE: " + e2.Message); }
+                return 1603;
+            }
+        }
+
+        // ================================================================ installazione
+        private static void Installa()
+        {
+            var sede = ScegliSede();
+            if (sede != null && !tecnici) ControllaAltroServer(sede);
+            Directory.CreateDirectory(Sis.Stato);
+            if (sede == null && (File.Exists(RdExe) || File.Exists(FmExe)))
+            { Sis.Scrivi("Pacchetto senza sede: un programma di assistenza c'e' gia', non lo tocco"); return; }
+
+            var installatoOra = InstallaProgramma();
+            var cfg = sede == null ? "" : sede.Config();
+            CreaServizioSeManca();
+            Sis.AspettaServizio(app);
+            if (Sis.Servizio(app) == null) Sis.Scrivi("servizio " + app + " assente anche dopo l'installazione: la password non si potra' salvare");
+            if (sede != null && (installatoOra || Sis.LeggiFile(SegnoConfig) != cfg))
+            {
+                Sis.Scrivi("Collego il programma al server " + sede.Host);
+                Sis.Leggi(exe, "--config " + cfg);
+                Sis.Pausa(2);
+                Sis.RiavviaServizio(app);
+                File.WriteAllText(SegnoConfig, cfg);
+            }
+            var id = Sis.LeggiId(exe, 15);
+            FinePassaggio(id);
+            if (sede != null) Ricorda(sede.Testo);
+            if (sede != null && sede.Codice != "" && !tecnici)
+                // se la rete non c'e' il programma resta installato: si riapre l'MSI o si usa il comando della console
+                try { AccessoDiretto(sede); } catch (Exception e) { Sis.Scrivi("accesso diretto non riuscito: " + Sis.TestoErrore(e)); }
+            Collegamenti();
+            if (sede == null) Sis.Scrivi("Installato senza sede: per collegarlo usa il comando dell'accesso diretto o l'MSI della pagina download");
+            Sis.Scrivi("Fatto. ID di questo computer: " + Sis.LeggiId(exe, 3));
+        }
+
+        /// <summary>Precedenza: riga di msiexec (FMSEDE=...), nome del file, valore ricordato sul PC (riparazione).</summary>
+        private static Sede ScegliSede()
+        {
+            var riga = Arg("sede");
+            if (riga != "")
+            {
+                var r = Sede.NomeConSede(riga) ? Sede.DalNome(riga) : Sede.DalTesto(riga);
+                if (r == null) throw new Fermo("FMSEDE non valido: copialo di nuovo dalla console.");
+                return r;
+            }
+            var msi = Arg("msi");
+            if (Sede.NomeConSede(msi))
+            {
+                var r = Sede.DalNome(msi);
+                if (r == null) throw new Fermo("Il nome del file e' rovinato (" + Path.GetFileName(msi) + "): scaricalo di nuovo e non cambiargli nome.");
+                return r;
+            }
+            using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var k = b.OpenSubKey(ChiaveRegistro))
+            {
+                var r = k == null ? null : Sede.DalTesto(Convert.ToString(k.GetValue(NomeRicordo) ?? ""));
+                if (r != null) { Sis.Scrivi("Sede ricordata da un'installazione precedente"); return r; }
+            }
+            if (Arg("generico") == "1") return null;
+            throw new Fermo("Nel nome del file manca la sede (il file e' stato rinominato?): scaricalo di nuovo e aprilo senza cambiargli nome.");
+        }
+
+        private static string NomeRicordo { get { return tecnici ? "SedeTecnici" : "Sede"; } }
+
+        private static void Ricorda(string testo)
+        {
+            using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var k = b.CreateSubKey(ChiaveRegistro)) k.SetValue(NomeRicordo, testo);
+        }
+
+        // ---------------------------------------------------------------- Decisioni 55, 56 e 58
+        private static void ControllaAltroServer(Sede sede)
+        {
+            var trovati = new List<KeyValuePair<string, string>>();   // chiave, indirizzo
+            foreach (var n in new[] { RD, FM })
+            {
+                if (!File.Exists(n == RD ? RdExe : FmExe)) continue;
+                var f = new List<string> { Path.Combine(Sis.RoamingServizio[0], n, "config", n + "2.toml") }.Where(File.Exists).ToList();
+                if (f.Count == 0) f = Sis.RoamingUtenti().Select(r => Path.Combine(r, n, "config", n + "2.toml")).Where(File.Exists).ToList();
+                foreach (var t in f.Select(Sis.LeggiFile))
+                {
+                    var k = Regex.Match(t, "(?m)^\\s*key\\s*=\\s*['\"]([^'\"]*)['\"]").Groups[1].Value;
+                    var h = Regex.Match(t, "(?m)^\\s*custom-rendezvous-server\\s*=\\s*['\"]([^'\"]*)['\"]").Groups[1].Value;
+                    if (k != "") trovati.Add(new KeyValuePair<string, string>(k, h));
+                }
+            }
+            var giaNostro = trovati.Any(t => t.Key == sede.Chiave);
+            var altri = trovati.Where(t => t.Key != sede.Chiave).ToList();
+            if (altri.Count > 0)
+            {
+                string[] nostre = new string[0], tolte = new string[0]; var risposto = false;
+                try
+                {
+                    var r = Sis.Chiama("/api/pc/msi-server", new { chiave = sede.Chiave, altre = altri.Select(t => t.Key).Distinct().ToArray() }, 30);
+                    nostre = Sis.Elenco(r, "nostre"); tolte = Sis.Elenco(r, "tolte"); risposto = true;
+                }
+                catch (Exception e) { Sis.Scrivi("la console non dice se il server di prima e' nostro (" + Sis.TestoErrore(e) + "): non sposto il PC"); }
+                foreach (var t in altri)
+                {
+                    if (tolte.Contains(t.Key)) continue;   // server nostro eliminato: il PC si sposta (Decisione 58)
+                    var stessoIndirizzo = Regex.Replace(t.Value, ":[0-9]+\\z", "").Equals(sede.Host, StringComparison.OrdinalIgnoreCase);
+                    if (nostre.Contains(t.Key) || stessoIndirizzo) { giaNostro |= risposto; continue; }
+                    var dove = t.Value != "" ? t.Value : "un server con un'altra chiave";
+                    if (sede.Codice != "")
+                        try { Sis.Chiama("/api/pc/server-sconosciuto", new { code = sede.Codice, hostname = Environment.MachineName, key = t.Key, host = Regex.Replace(t.Value, ":[0-9]+\\z", "") }, 15); } catch (Exception) { }
+                    throw new Fermo("Questo PC e' gia' collegato a un altro server RustDesk (" + dove + "): non lo sposto. Usa il comando dell'accesso diretto (o l'MSI) di quel server, dalla sua pagina in console. Se era un nostro server eliminato: in console, Server dedicati, premi 'Era un nostro server' e riapri il file.");
+                }
+            }
+            if (!sede.Interna || sede.Codice == "" || giaNostro) return;
+            for (var t = 1; ; t++)   // all'avvio del PC (GPO, Intune) la rete puo' non essere ancora pronta
+                try
+                {
+                    var f = Sis.Voce(Sis.Chiama("/api/pc/controlla", new { code = sede.Codice, hostname = Environment.MachineName }, 30), "ferma");
+                    if (f != "") throw new Fermo(f);
+                    return;
+                }
+                catch (Fermo) { throw; }
+                catch (Exception e)
+                {
+                    if (t == 3) throw new Fermo("Non riesco a controllare questo PC con la console (" + Sis.TestoErrore(e) + "): non installo niente, riprova tra poco.");
+                    Sis.Pausa(20);
+                }
+        }
+
+        // ---------------------------------------------------------------- programma (Decisione 52, lavoro 59)
+        private static void Usa(string nome) { app = nome; exe = nome == RD ? RdExe : FmExe; }
+
+        private static string Setup()
+        {
+            var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Path.GetFileName(Arg("programma")));
+            if (!File.Exists(f) || !Sis.Sha256(f).Equals(Arg("impronta"), StringComparison.OrdinalIgnoreCase))
+                throw new Fermo("Il programma nel pacchetto non e' quello originale (impronta diversa): non installo niente, avvisa Fastmedia.");
+            return f;
+        }
+
+        private static bool InstallaProgramma()
+        {
+            var release = Arg("release");   // piena solo nel pacchetto col programma col marchio
+            var cera = File.Exists(RdExe) || File.Exists(FmExe);
+            var conMarchio = !tecnici && (release != "" || File.Exists(FmExe));   // mai i due programmi insieme: avrebbero lo stesso ID
+            if (conMarchio && File.Exists(RdExe))
+            {
+                // RustDesk si toglie solo se alla fine FastmediaAssistenza ha lo stesso ID; nel dubbio si resta su RustDesk
+                idVecchio = Sis.LeggiId(RdExe, 5);
+                var c = File.Exists(FmExe);
+                var idFm = c ? Sis.LeggiId(FmExe) : "";
+                if (idVecchio == "" || c && idFm != idVecchio)
+                {
+                    Sis.Scrivi("Resto su RustDesk: " + (idVecchio == "" ? "ID di RustDesk non leggibile" : "FastmediaAssistenza c'e' gia' con un altro ID (" + idFm + ", RustDesk " + idVecchio + ")") + ". Avvisa Fastmedia.");
+                    conMarchio = false; idVecchio = "";
+                }
+                else { togliUfficiale = true; migra = !c; }
+            }
+            Usa(conMarchio ? FM : RD);
+            return conMarchio ? InstallaMarchio(release, cera) : InstallaUfficiale(release);
+        }
+
+        private static bool InstallaUfficiale(string release)
+        {
+            var nuova = Version.Parse(Arg("versione"));
+            var cera = File.Exists(RdExe);
+            var installata = cera ? Sis.VersioneFile(RdExe) : null;
+            if (installata != null && installata >= nuova) return false;
+            if (release != "") { Sis.Scrivi("RustDesk resta la versione '" + installata + "' (questo MSI contiene FastmediaAssistenza)"); return false; }
+            var setup = Setup();
+            Sis.Scrivi("Installo RustDesk " + nuova + " (prima: '" + installata + "')");
+            Sis.InstallaSilenzioso(setup, RdExe, RD);
+            if (!File.Exists(RdExe)) throw new Fermo("installazione di RustDesk non riuscita");
+            var ora = Sis.VersioneFile(RdExe);
+            var aggiornato = ora != null && ora >= nuova;
+            // Decisione 52: alla disinstallazione si toglie RustDesk solo se prima non c'era
+            if (aggiornato && !cera) File.WriteAllText(SegnoRd, nuova.ToString());
+            if (!aggiornato) Sis.Scrivi("RustDesk non si e' aggiornato (forse installato con un pacchetto MSI): resta la versione " + ora);
+            return true;
+        }
+
+        private static bool InstallaMarchio(string release, bool cera)
+        {
+            var installato = release != "" && (!File.Exists(FmExe) || Sis.LeggiFile(SegnoRelease) != release);
+            if (installato)
+            {
+                string setup;
+                try { setup = Setup(); } catch (Fermo) { togliUfficiale = false; throw; }   // RustDesk non e' ancora stato toccato
+                Sis.Scrivi("Programma di assistenza FastmediaAssistenza " + release);
+                try
+                {
+                    if (migra) CopiaConfigurazione();
+                    Sis.InstallaSilenzioso(setup, FmExe, FM);
+                    if (!File.Exists(FmExe)) throw new InvalidOperationException("il programma non c'e' dopo l'installazione");
+                }
+                catch (Exception e)
+                {
+                    if (migra) RimettiUfficiale();
+                    throw new Fermo("Installazione di FastmediaAssistenza non riuscita (" + e.Message + ")" + (migra ? ": RustDesk resta com'era." : "."));
+                }
+                File.WriteAllText(SegnoRelease, release);
+                if (!cera) File.WriteAllText(SegnoFm, release);   // si toglie disinstallando solo se prima non c'era niente
+            }
+            if (togliUfficiale && !migra) FermaUfficiale();
+            return installato;
+        }
+
+        private static void FermaUfficiale()
+        {
+            Sis.AvvioServizio(RD, false);
+            Sis.FermaServizio(RD);
+            Sis.Chiudi("rustdesk");
+        }
+
+        /// <summary>Da RustDesk a FastmediaAssistenza: la configurazione copiata col nome nuovo tiene lo stesso ID.</summary>
+        private static void CopiaConfigurazione()
+        {
+            Sis.Scrivi("Passo da RustDesk a FastmediaAssistenza tenendo lo stesso ID (" + idVecchio + ")");
+            FermaUfficiale();
+            Sis.Pausa(2);
+            foreach (var r in Sis.RoamingServizio.Concat(Sis.RoamingUtenti()))
+            {
+                string radDa = Path.Combine(r, RD), da = Path.Combine(radDa, "config"), radA = Path.Combine(r, FM), a = Path.Combine(radA, "config");
+                if (!Directory.Exists(da) || File.Exists(Path.Combine(a, FM + ".toml"))) continue;
+                // niente collegamenti: un utente potrebbe puntare a file di sistema, e qui siamo SYSTEM
+                if (new[] { r, radDa, da }.Any(Sis.Collegamento) || new[] { radA, a }.Any(x => Directory.Exists(x) && Sis.Collegamento(x)))
+                { Sis.Scrivi("Salto " + da + " (collegamento inatteso)"); continue; }
+                if (!Directory.Exists(radA)) creati.Add(radA);
+                Directory.CreateDirectory(a);
+                foreach (var f in Directory.GetFiles(da, RD + "*").Where(f => !Sis.Collegamento(f)))
+                    File.Copy(f, Path.Combine(a, FM + Path.GetFileName(f).Substring(RD.Length)), true);
+            }
+        }
+
+        private static void RimettiUfficiale()
+        {
+            if (migra)
+            {
+                if (File.Exists(FmExe)) Sis.Disinstalla(FmExe);
+                foreach (var d in creati) Sis.TogliCartella(d);
+                Sis.Togli(SegnoRelease);
+            }
+            Sis.AvvioServizio(RD, true);
+            Sis.AvviaServizio(RD);
+        }
+
+        /// <summary>RustDesk si toglie solo adesso, e solo se l'ID e' rimasto lo stesso; altrimenti torna com'era.</summary>
+        private static void FinePassaggio(string id)
+        {
+            if (!togliUfficiale) return;
+            if (id == "" || id != idVecchio)
+            {
+                RimettiUfficiale();
+                throw new Fermo("Dopo il passaggio a FastmediaAssistenza l'ID non e' piu' quello di prima (" + idVecchio + ", ora " + id + "): rimesso RustDesk com'era. Avvisa Fastmedia.");
+            }
+            togliUfficiale = false;   // da qui FastmediaAssistenza e' a posto: non si torna piu' indietro
+            if (!File.Exists(RdExe)) return;
+            Sis.Scrivi("Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)");
+            Sis.Disinstalla(RdExe);
+            for (var i = 0; i < 30 && Sis.Servizio(RD) != null; i++) Sis.Pausa(2);
+            if (Sis.Servizio(RD) != null) Sis.Scrivi("RustDesk non si e' disinstallato: resta fermo e disattivato");
+            Sis.AvviaServizio(app);
+        }
+
+        private static void CreaServizioSeManca()
+        {
+            // «servizio fermato» nelle impostazioni di RustDesk cancella il servizio: lo si ricrea come fa RustDesk
+            if (!File.Exists(exe) || Sis.Servizio(app) != null) return;
+            Sis.Scrivi(app + " senza il suo servizio di Windows: lo creo");
+            Sis.Sc("create " + app + " binPath= \"\\\"" + exe + "\\\" --service\" start= auto DisplayName= \"" + app + " Service\"");
+            Sis.AvviaServizio(app);
+        }
+
+        // ---------------------------------------------------------------- accesso diretto dei tecnici
+        private static string PasswordCasuale()
+        {
+            const string lettere = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+            var b = new byte[1]; var p = new StringBuilder();
+            using (var g = RandomNumberGenerator.Create())
+                while (p.Length < 20) { g.GetBytes(b); if (b[0] < 256 - 256 % lettere.Length) p.Append(lettere[b[0] % lettere.Length]); }
+            return p.ToString();
+        }
+
+        private static void AccessoDiretto(Sede sede)
+        {
+            Sis.Scrivi("Attivo l'accesso diretto dei tecnici");
+            if (Sis.Servizio(app) == null) { Sis.Scrivi("servizio di " + app + " assente: accesso diretto non attivato, avvisa Fastmedia"); return; }
+            var pw = PasswordCasuale();
+            var file = Sis.RoamingServizio.Select(r => Path.Combine(r, app, "config", app + ".toml")).ToArray();
+            var salvata = false; var detto = "";
+            for (var k = 0; k < 4 && !salvata; k++)
+            {
+                // «Done!» = il servizio ha salvato la password; se non scrive niente si guarda se il suo file e' cambiato
+                Sis.AspettaServizio(app);
+                Sis.Pausa(2 + 2 * k);
+                var prima = file.Select(File.GetLastWriteTimeUtc).ToArray();
+                detto = Sis.Leggi(exe, "--password " + pw);
+                if (detto.Contains("Done!")) salvata = true;
+                else if (detto == "") { Sis.Pausa(3); salvata = !file.Select(File.GetLastWriteTimeUtc).SequenceEqual(prima); }
+                if (!salvata) Sis.Scrivi("La password non risulta salvata da " + app + " (" + detto + "), riprovo");
+            }
+            if (!salvata) { Sis.Scrivi(app + " non ha salvato la password: non la comunico alla console (non funzionerebbe). Riapri l'MSI tra qualche minuto o avvisa Fastmedia."); return; }
+            Sis.RiavviaServizio(app);
+            Sis.Pausa(2);
+            var id = Sis.LeggiId(exe, 15);
+            var segreto = Regex.Replace(Sis.LeggiFile(FileSegreto), "[^A-Za-z0-9_-]", "");
+            // «script»: la console puo' aggiungere lo script del controllo giornaliero, solo se e' acceso per quel cliente
+            var r2 = Sis.Chiama("/api/pc/registra", new { code = sede.Codice, id = id, password = pw, hostname = Environment.MachineName, old_id = "", segreto = segreto, info = Dati.Raccogli(), script = "msi" }, 100);
+            var nuovo = Sis.Voce(r2, "segreto");
+            if (nuovo != "") { Directory.CreateDirectory(Sis.CartellaSegreta); File.WriteAllText(FileSegreto, nuovo); }
+            Sis.Scrivi("Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica");
+            ControlloGiornaliero(Sis.Voce(r2, "giro") == "True" ? Sis.Voce(r2, "giro_script") : "", id);
+        }
+
+        /// <summary>Solo per i clienti che lo hanno acceso in console (spento di default): script leggibile accanto al
+        /// segreto del PC e attivita' visibile in «Utilita' di pianificazione», come fa il comando dell'accesso diretto.</summary>
+        private static void ControlloGiornaliero(string script, string id)
+        {
+            var file = Path.Combine(Sis.CartellaSegreta, "giro.ps1");
+            var sch = Path.Combine(Sis.Windows, @"System32\schtasks.exe");
+            if (script == "") { if (File.Exists(file)) { TogliAttivita(); Sis.Togli(file); Sis.Scrivi("Controllo giornaliero del PC tolto (spento per questo cliente)"); } return; }
+            try
+            {
+                Directory.CreateDirectory(Sis.CartellaSegreta);
+                File.WriteAllText(file, script, new UTF8Encoding(true));
+                File.WriteAllText(Path.Combine(Sis.CartellaSegreta, "pc-id.txt"), id);
+                var ora = DateTime.Today.AddHours(9).AddMinutes(new Random().Next(480)).ToString("s");
+                var xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">" +
+                    "<RegistrationInfo><Author>Fastmedia srl</Author><Description>Controllo giornaliero del PC (Fastmedia Assistenza)</Description></RegistrationInfo>" +
+                    "<Triggers><CalendarTrigger><StartBoundary>" + ora + "</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>" +
+                    "<BootTrigger><Delay>PT15M</Delay></BootTrigger></Triggers>" +
+                    "<Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>" +
+                    "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" +
+                    "<StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT1H</ExecutionTimeLimit></Settings>" +
+                    "<Actions Context=\"Author\"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + file + "\"</Arguments></Exec></Actions></Task>";
+                var tmp = Path.Combine(Sis.CartellaSegreta, "attivita.xml");
+                File.WriteAllText(tmp, xml, Encoding.Unicode);
+                Sis.Leggi(sch, "/Create /F /TN \"" + AttivitaGiro + "\" /XML \"" + tmp + "\"");
+                Sis.Togli(tmp);
+                Sis.Leggi(sch, "/Run /TN \"" + AttivitaGiro + "\"");
+                Sis.Scrivi("Controllo giornaliero del PC attivo (dati del PC e aggiornamento di RustDesk decisi da Fastmedia)");
+            }
+            catch (Exception e) { Sis.Scrivi("Controllo giornaliero del PC non attivato: " + e.Message); }
+        }
+
+        private static void TogliAttivita()
+        {
+            Sis.Leggi(Path.Combine(Sis.Windows, @"System32\schtasks.exe"), "/Delete /F /TN \"" + AttivitaGiro + "\"");
+        }
+
+        // ---------------------------------------------------------------- collegamenti (Decisione 59)
+        private static string NomeCollegamento { get { return tecnici ? "RustDesk Fastmedia" : "Fastmedia Assistenza"; } }
+        private static string[] CartelleCollegamenti
+        {
+            get { return new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) }; }
+        }
+
+        private static void Collegamenti()
+        {
+            try
+            {
+                foreach (var d in CartelleCollegamenti.Where(Directory.Exists))
+                {
+                    var l = Path.Combine(d, NomeCollegamento + ".lnk");
+                    if (app == FM) Sis.Togli(l);   // il programma col marchio ha gia' i suoi
+                    else Collegamento.Crea(l, exe, "Assistenza remota Fastmedia (RustDesk)", Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fastmedia.ico"));
+                }
+                // al posto del collegamento «RustDesk» sul desktop di tutti c'e' quello Fastmedia (nel menu Start resta)
+                Sis.Togli(Path.Combine(CartelleCollegamenti[1], "RustDesk.lnk"));
+            }
+            catch (Exception e) { Sis.Scrivi("collegamenti Fastmedia non creati: " + e.Message); }
+        }
+
+        // ================================================================ disinstallazione (mai negli aggiornamenti)
+        private static void Disinstalla()
+        {
+            Sis.Scrivi("Disinstallo");
+            TogliAttivita();
+            // RustDesk: solo se l'ha messo questo MSI su un PC che non l'aveva, e mai se e' del suo MSI ufficiale (sarebbe un
+            // secondo msiexec dentro il nostro)
+            var daMsi = false;
+            using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var k = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk")) daMsi = k != null && Convert.ToString(k.GetValue("WindowsInstaller")) == "1";
+            if (File.Exists(SegnoRd) && !daMsi && File.Exists(RdExe)) { Sis.Disinstalla(RdExe); Sis.Scrivi("RustDesk disinstallato"); }
+            else Sis.Scrivi("RustDesk lasciato (non installato da questo MSI)");
+            Sis.Togli(SegnoRd);
+            if (File.Exists(SegnoFm) && File.Exists(FmExe))
+            {
+                Sis.Disinstalla(FmExe);
+                for (var i = 0; i < 90 && File.Exists(FmExe); i++) Sis.Pausa(2);   // finisce dopo: prima toglie la stampante remota
+                Sis.Scrivi(File.Exists(FmExe) ? "FastmediaAssistenza: disinstallazione avviata, non ancora finita dopo 3 minuti" : "FastmediaAssistenza disinstallato");
+                Sis.Togli(SegnoRelease);
+            }
+            Sis.Togli(SegnoFm);
+            Sis.Togli(SegnoConfig);
+            Sis.Togli(Path.Combine(Sis.Stato, "fastmedia.ico"));
+            foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, NomeCollegamento + ".lnk"));
+            using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var k = b.OpenSubKey(ChiaveRegistro, true)) if (k != null) k.DeleteValue(NomeRicordo, false);
+        }
+    }
+}
