@@ -5,7 +5,7 @@ on:
     inputs:
       casi:
         description: "Casi da provare (JSON)"
-        default: '["migrazione", "nuovo", "msi-migrazione", "msi-nuovo", "system-migrazione", "pwsh-nuovo", "aggiorna", "nuovo-id", "cartelle", "dopo-msi", "profili", "zip", "msi-sopra", "msi-rdmsi-migrazione"]'
+        default: '["migrazione", "nuovo", "msi-migrazione", "msi-nuovo", "system-migrazione", "pwsh-nuovo", "aggiorna", "nuovo-id", "cartelle", "dopo-msi", "profili", "zip", "msi-sopra", "msi-rdmsi-migrazione", "id-diverso-migrazione", "system-id-diverso-migrazione", "msi-sopra-id-diverso", "lettura-id-diverso"]'
 permissions:
   contents: read
 jobs:

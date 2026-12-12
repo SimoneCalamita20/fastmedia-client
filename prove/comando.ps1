@@ -186,8 +186,10 @@ if ($env:CASO -like "msi-sopra*") {
   Write-Host "STATO uscita $($p.ExitCode), $([int]((Get-Date) - $t0).TotalSeconds) secondi; RustDesk sul PC: $(Test-Path $rdExe), servizio $($sv.Status)/$($sv.StartType); FastmediaAssistenza: $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status)"
   if ($env:CASO -like "*id-diverso*" -and $p.ExitCode) {
     Dopo-Ritorno $idVecchio
+    # difetto noto della 3.0.3: il primo lancio legge l'ID troppo presto e si ferma; rilanciato, deve riuscire
     foreach ($volta in 2, 3) { $p = Start-Process msiexec.exe -ArgumentList "/i `"$m2`" /qn" -PassThru -Wait; Write-Host "STATO lancio ${volta}: uscita $($p.ExitCode)" }
     Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -Tail 8 | ForEach-Object { Write-Host "  | $_" }
+    $sv = Get-Service RustDesk -EA SilentlyContinue
   }
   Esito "si lavora con un programma solo, con lo stesso ID" ($p.ExitCode -eq 0 -and (Get-Service FastmediaAssistenza -EA SilentlyContinue).Status -eq "Running" -and "$($sv.Status)" -ne "Running" -and (Leggi-Id $fmExe) -eq $idVecchio)
   Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
