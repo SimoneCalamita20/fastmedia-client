@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Imita un MSI per sede di prima (stesso UpgradeCode, versione della console), senza azioni: serve a provare la sostituzione. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="77777777-1111-4111-8111-111111111111" Name="Fastmedia Assistenza Remota - Sede vecchia" Language="1040" Codepage="1252" Version="2.44.1" Manufacturer="Fastmedia srl" UpgradeCode="6B2F2C1E-6E0A-4C5B-9D1A-2F3E4A5B6C7D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" SummaryCodepage="1252"/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="no"/>
+    <Media Id="1" Cabinet="fm.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="ProgramFiles64Folder"><Directory Id="INSTALLDIR" Name="FMASSIST|Fastmedia Assistenza">
+      <Component Id="Installa" Guid="88888888-1111-4111-8111-111111111111" Win64="yes"><File Id="FInstalla" Source="comando-msi-installa.ps1" Name="INSTALLA.PS1|installa.ps1" KeyPath="yes"/></Component>
+    </Directory></Directory></Directory>
+    <Feature Id="Tutto" Level="1"><ComponentRef Id="Installa"/></Feature>
+  </Product>
+</Wix>
