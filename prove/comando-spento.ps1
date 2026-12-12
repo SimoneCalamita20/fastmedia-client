@@ -53,7 +53,7 @@ if ($altro) {
   if ('CODICEprova59abcdefgh' -ne '') {
     try {
       $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME; key = $altroKey; host = $altroHost } | ConvertTo-Json -Compress
-      Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
+      Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
     } catch {}
   }
 } elseif ($controllaConsole -and -not $giaNostro) {
@@ -62,7 +62,7 @@ if ($altro) {
   $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME } | ConvertTo-Json -Compress
   for ($t = 1; $t -le 3; $t++) {
     try {
-      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
+      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
       $motivo = ""; if ($rc.ferma) { $motivo = "$($rc.ferma)" }
       break
     } catch {
@@ -353,7 +353,7 @@ try { $info.ip = (@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Whe
 
 $body = @{ code = 'CODICEprova59abcdefgh'; id = $id; password = $accessPw; hostname = $env:COMPUTERNAME; old_id = $prima; segreto = $seg; info = $info } | ConvertTo-Json
 try {
-  $risp = Invoke-RestMethod -Method Post -Uri "http://localhost:8800/api/pc/registra" -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+  $risp = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8800/api/pc/registra" -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
   if ($risp.segreto) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $segFile) | Out-Null
     [IO.File]::WriteAllText($segFile, [string]$risp.segreto)
@@ -407,7 +407,7 @@ try {
 # programmi (cambia solo quello che si vede dove si clicca) e, per i clienti, «Fastmedia Hub».
 try {
   $fmIco = "$env:ProgramData\Fastmedia\fastmedia.ico"
-  if (-not (Test-Path -LiteralPath $fmIco)) { New-Item -ItemType Directory -Force -Path (Split-Path -Parent $fmIco) | Out-Null; try { Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8800/static/fastmedia.ico' -OutFile $fmIco -TimeoutSec 20 } catch {} }
+  if (-not (Test-Path -LiteralPath $fmIco)) { New-Item -ItemType Directory -Force -Path (Split-Path -Parent $fmIco) | Out-Null; try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8800/static/fastmedia.ico' -OutFile $fmIco -TimeoutSec 20 } catch {} }
   $fmSh = New-Object -ComObject WScript.Shell
   $fmMenu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"; $fmDesk = Join-Path $env:PUBLIC "Desktop"
   foreach ($fmDir in @($fmMenu, $fmDesk)) {

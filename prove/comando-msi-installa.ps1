@@ -45,7 +45,7 @@ if ($altro) {
   if ('CODICEprova59abcdefgh' -ne '') {
     try {
       $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME; key = $altroKey; host = $altroHost } | ConvertTo-Json -Compress
-      Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
+      Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
     } catch {}
   }
 } elseif ($controllaConsole -and -not $giaNostro) {
@@ -54,7 +54,7 @@ if ($altro) {
   $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME } | ConvertTo-Json -Compress
   for ($t = 1; $t -le 3; $t++) {
     try {
-      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
+      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
       $motivo = ""; if ($rc.ferma) { $motivo = "$($rc.ferma)" }
       break
     } catch {
@@ -75,7 +75,7 @@ $installatoOra = $false
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm2'; $marchioSha = '88E8D9A59292D9E0A3078A4D3C937F10F79B27821BA4E64BB692468CF9314F3C'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = '573C2AE98D4E835124485466774E60A8969EB1D3600794EDB451E071D1475B13'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -190,7 +190,7 @@ if ($vecchia -and $marchioRel) {
   # non si poteva controllare): RustDesk non si aggiorna
   Scrivi "RustDesk resta la versione '$installata' (questo MSI contiene FastmediaAssistenza)"
 } elseif ($vecchia) {
-  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "88E8D9A59292D9E0A3078A4D3C937F10F79B27821BA4E64BB692468CF9314F3C") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
+  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "573C2AE98D4E835124485466774E60A8969EB1D3600794EDB451E071D1475B13") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
   Scrivi "Installo RustDesk $ver (prima: '$installata')"
   $inst = Start-Process -FilePath $setup -ArgumentList "--silent-install" -PassThru
   for ($i = 0; $i -lt 90; $i++) {
@@ -254,7 +254,7 @@ if ($codice) {
   # lo fa il comando della sede, in un blocco a parte (le sue variabili e i suoi return restano li'). Se la rete non c'e'
   # l'MSI resta installato: si rilancia l'MSI (riparazione) o il comando dalla console.
   Scrivi "Attivo l'accesso diretto dei tecnici"
-  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://localhost:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
+  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
 }
 # Simone, 11 e 12/12/2026: un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu Start, al posto di quelli dei
 # programmi (cambia solo quello che si vede dove si clicca) e, per i clienti, «Fastmedia Hub».
