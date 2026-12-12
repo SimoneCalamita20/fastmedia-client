@@ -16,6 +16,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
 }
 "@
 [W]::SetProcessDPIAware() | Out-Null
@@ -25,6 +26,11 @@ $prog = @{ RustDesk = "$env:ProgramFiles\RustDesk\rustdesk.exe"; FastmediaAssist
 function Modo($m) { [IO.File]::WriteAllText("$PWD\api-modo.txt", $m) }
 function Chiamate { @(Get-Content api-chiamate.txt -EA SilentlyContinue) }
 function Finestra($app) { @(Get-Process $app -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })[0] }
+function Posto($app, $titolo = $app) {
+  # la finestra sempre nello stesso punto, cosi' i clic cadono dove devono (il programma a volte la rimette a posto da solo)
+  $h = [W]::FindWindow([NullString]::Value, $titolo); if ($h -eq [IntPtr]::Zero) { $f = Finestra $app; if ($f) { $h = $f.MainWindowHandle } }
+  if ($h -ne [IntPtr]::Zero) { [W]::MoveWindow($h, 10, 10, 980, 680, $true) | Out-Null; [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 2 }
+}
 function Foto($nome) {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
   $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i)
@@ -41,8 +47,7 @@ function Apri($app, $nome, $attesa = 20, $cred = $null) {
   Start-Process @x
   for ($i = 0; $i -lt 30 -and -not (Finestra $app); $i++) { Start-Sleep 1 }
   $f = Finestra $app; Esito "$nome`: la finestra si apre" ([bool]$f); if (-not $f) { Foto $nome; return }
-  Start-Sleep 3; [W]::MoveWindow($f.MainWindowHandle, 10, 10, 980, 680, $true) | Out-Null; [W]::SetForegroundWindow($f.MainWindowHandle) | Out-Null
-  Start-Sleep $attesa; Write-Host "titolo della finestra: $((Finestra $app).MainWindowTitle)"; Foto $nome
+  Start-Sleep 3; Posto $app; Start-Sleep $attesa; Posto $app; Write-Host "titolo della finestra: $((Finestra $app).MainWindowTitle)"; Foto $nome
 }
 function Clic($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -m 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 80; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1 }
 function Scrivi($t) { [Windows.Forms.SendKeys]::SendWait($t); Start-Sleep 1 }
@@ -110,14 +115,16 @@ switch -Regex ($env:CASO) {
   Clic 606 466; Start-Sleep 4; Foto "tecnici-2-finestra-di-accesso"
   Clic 520 291; Scrivi "tecnico.prova"; Clic 500 344; Scrivi "passwordfinta"; Clic 500 402; Start-Sleep 8; Foto "tecnici-3-entrato-con-password"
   Esito "entrato con utente e password" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -eq 'POST /api/login -> 200' }).Count -eq 1)
-  Clic 420 330; Start-Sleep 3; Foto "tecnici-4-scelta-rubrica"; Clic 320 420; Start-Sleep 6; Foto "tecnici-5-rubrica-clienti"
+  Posto $app; Clic 420 330; Start-Sleep 3; Foto "tecnici-4-scelta-rubrica"; Clic 320 378; Start-Sleep 6; Foto "tecnici-5-rubrica-clienti"
   # «Collegati» dalla rubrica: doppio clic sul primo PC
   Clic 530 350; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Clic 530 350; Start-Sleep -m 50
   [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
   # Microsoft: il programma apre il browser e aspetta; la pagina finta dice subito di si'
   Chiudi $app; Locale $app $false; Remove-Item oidc.txt -EA SilentlyContinue; Apri $app "tecnici-7-prima-di-microsoft"
-  Clic 606 466; Start-Sleep 4; Clic 500 475; Start-Sleep 15; Foto "tecnici-8-entrato-con-microsoft"
-  Esito "entrato con «Continua con Microsoft» (console finta)" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -match 'auth-query.* -> 200' }).Count -ge 1)
+  Clic 606 466; Start-Sleep 4; Clic 500 475; Start-Sleep 15
+  Get-Process msedge, chrome, firefox -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue; Start-Sleep 4
+  Posto $app; Foto "tecnici-8-entrato-con-microsoft"
+  Esito "entrato con Microsoft (pagina e console finte)" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -match 'auth-query.* -> 200' }).Count -ge 1)
   Get-Process msedge, chrome, firefox -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue
   # «Collegati» della console, col programma chiuso e poi aperto
   foreach ($g in "chiuso", "aperto") {
@@ -137,9 +144,17 @@ switch -Regex ($env:CASO) {
   $f = "$env:TEMP\FastmediaAssistenza-licensed-$(Config 'http://127.0.0.1:8800').exe"; Copy-Item msi/programmi/FastmediaAssistenza.exe $f -Force
   $prog.porta = $f
   Start-Process $f; for ($i = 0; $i -lt 40 -and -not (Finestra $app); $i++) { Start-Sleep 1 }
-  Start-Sleep 5; [W]::MoveWindow((Finestra $app).MainWindowHandle, 10, 10, 980, 680, $true) | Out-Null; Start-Sleep 12; Foto "installa-1-file-aperto"
+  Start-Sleep 12; Posto $app; Foto "installa-1-file-aperto"
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
-  Clic 118 640; Start-Sleep 8; Foto "installa-2-pagina-installa"
+  Clic 118 640; Start-Sleep 8; Posto $app "$app - Install"; Foto "installa-2-pagina-installa"
+  # «Accetta e installa» sta sempre li' (misurato nella foto del giro 48987550836: 478,437 dall'angolo della finestra)
+  $h = [W]::FindWindow([NullString]::Value, "$app - Install"); $q = New-Object W+R; [W]::GetWindowRect($h, [ref]$q) | Out-Null
+  if ($q.Ri - $q.L -ge 900) { Clic ($q.Ri - 8 - 324) ($q.T + 427) } else { Clic 580 491 }
+  for ($i = 0; $i -lt 60 -and "$((Get-Service $app -EA SilentlyContinue).Status)" -ne "Running"; $i++) { Start-Sleep 2 }
+  Start-Sleep 25; Posto $app; Foto "installa-3-installato"
+  Esito "premuto «Accetta e installa»: programma installato e servizio acceso" ((Test-Path $prog[$app]) -and "$((Get-Service $app -EA SilentlyContinue).Status)" -eq "Running")
+  Impostazioni $app "dopo «Accetta e installa»"
+  Esito "le impostazioni del nome del file restano dopo l'installazione" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'" -and (Servizio2 $app) -match "sede-a.prova.invalid")
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
   Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
 }
