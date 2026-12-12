@@ -73,6 +73,7 @@ if ($env:CASO -like "msi-*") {
   Write-Host "dopo: programma $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status), cartella: $(@(Get-ChildItem (Split-Path $fmExe) -EA SilentlyContinue | Select-Object -First 8 | ForEach-Object Name) -join ', ')"
   Write-Host "processi: $(@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Fastmedia' } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join ' || ')"
   Get-ChildItem "$env:windir\System32\config\systemprofile\AppData\Roaming\FastmediaAssistenza\log\uninstall*" -Recurse -File -EA SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Host "   $_" } }
+  Esito "dopo la disinstallazione: collegamento solo se il programma resta" $(if ($env:CASO -eq "msi-nuovo") { -not (Testo-Collegamenti) } else { Uno-Solo $fmExe }) (Testo-Collegamenti)
   if ($env:CASO -eq "msi-nuovo") { Esito "disinstallazione: FastmediaAssistenza tolto (l'aveva messo l'MSI su un PC vuoto)" (-not (Test-Path $fmExe) -and -not (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue)) }
   else { Esito "disinstallazione: FastmediaAssistenza resta (ha preso il posto del RustDesk del cliente)" ((Test-Path $fmExe) -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue)) }
 }
