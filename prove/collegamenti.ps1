@@ -26,6 +26,7 @@ function Metti-Altrui {
 function Altrui-Restano {
   $sh = New-Object -ComObject WScript.Shell
   $si = @($altrui | Where-Object { (Test-Path $_) -and $sh.CreateShortcut($_).TargetPath -like '*\notepad.exe' }).Count -eq 2
-  Remove-Item $altrui, (Split-Path $altrui[1]) -Force -EA SilentlyContinue
+  Remove-Item -LiteralPath $altrui -Force -EA SilentlyContinue
+  Remove-Item -LiteralPath (Split-Path $altrui[1]) -Recurse -Force -EA SilentlyContinue
   $si
 }
