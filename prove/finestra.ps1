@@ -58,6 +58,11 @@ function Apri($app, $nome, $attesa = 20, $cred = $null) {
   Start-Sleep 3; Posto $app; Start-Sleep $attesa; Posto $app; Write-Host "titolo della finestra: $((Finestra $app).MainWindowTitle)"; Foto $nome
 }
 function Clic($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -m 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 80; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1 }
+function DoppioClic($x, $y) {
+  # due clic ravvicinati (meno di 300 millisecondi), senza le pause di Clic
+  [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -m 500
+  foreach ($k in 1, 2) { [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 30; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 90 }
+}
 function Scrivi($t) { [Windows.Forms.SendKeys]::SendWait($t); Start-Sleep 1 }
 function Locale($app, $vecchio, $radice = $env:APPDATA) {
   # profilo dell'utente: programma in italiano, aperto sulla rubrica; con «vecchio» anche un accesso di prima (finto)
@@ -140,8 +145,7 @@ switch -Regex ($env:CASO) {
   Esito "dopo «Accedi» si apre da sola la rubrica «Clienti Fastmedia»" (@(Chiamate | Where-Object { $_ -match '/api/ab/peers.*fastmedia-clienti.* -> 200' }).Count -ge 1)
   Posto $app; Foto "tecnici-4-rubrica-clienti"; Clic 420 330; Start-Sleep 3; Foto "tecnici-5-la-tendina-resta-libera"; Scrivi "{ESC}"
   # «Collegati» dalla rubrica: doppio clic sul primo PC
-  Clic 530 350; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Clic 530 350; Start-Sleep -m 50
-  [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
+  Posto $app; DoppioClic 555 350; Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
   # Microsoft: il programma apre il browser e aspetta; la pagina finta dice subito di si'
   Chiudi $app; Locale $app $false; Remove-Item oidc.txt -EA SilentlyContinue; Apri $app "tecnici-7-prima-di-microsoft"
   Clic 606 466; Start-Sleep 4; Clic 500 475; Start-Sleep 15
