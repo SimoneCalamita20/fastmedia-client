@@ -6,7 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Net;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -27,10 +29,53 @@ namespace Fastmedia
             Path.Combine(Windows, @"ServiceProfiles\LocalService\AppData\Roaming"),
             Path.Combine(Windows, @"System32\config\systemprofile\AppData\Roaming") };
 
+        private static bool logControllato;
+
         public static void Scrivi(string t)
         {
             var r = DateTime.Now.ToString("s") + " [msi] " + t;
+            // il registro sta in C:\Windows\Temp, dove scrive anche un utente normale: prima di scriverci come SYSTEM
+            // togliamo un eventuale file piantato (collegamento o proprietario non fidato), cosi' non scriviamo altrove.
+            try { if (!logControllato) { logControllato = true; ToglieseFileNonFidato(Registro); } } catch (Exception) { }
             try { File.AppendAllText(Registro, r + "\r\n"); } catch (Exception) { }
+        }
+
+        private static bool ProprietarioFidato(FileSystemSecurity s)
+        {
+            try
+            {
+                var sid = s.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+                return sid != null && (sid.IsWellKnown(WellKnownSidType.LocalSystemSid)
+                    || sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)
+                    || sid.Value == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");  // TrustedInstaller
+            }
+            catch (Exception) { return false; }
+        }
+
+        private static void ToglieseFileNonFidato(string f)
+        {
+            var fi = new FileInfo(f);
+            if (!fi.Exists) return;
+            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0 || !ProprietarioFidato(fi.GetAccessControl())) File.Delete(f);
+        }
+
+        private static DirectorySecurity PermessiSoloAdmin()
+        {
+            var ds = new DirectorySecurity();
+            ds.SetAccessRuleProtection(true, false);  // niente ereditarieta': valgono solo le regole qui sotto
+            foreach (var t in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
+                ds.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(t, null), FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            return ds;
+        }
+
+        /// <summary>Cartella usata da SYSTEM: niente collegamenti piantati da un utente, permessi solo a SYSTEM e Administrators.</summary>
+        public static void BlindaCartella(string dir)
+        {
+            var di = new DirectoryInfo(dir);
+            if (di.Exists && (di.Attributes & FileAttributes.ReparsePoint) != 0) { Directory.Delete(dir); di = new DirectoryInfo(dir); }
+            if (!di.Exists) { Directory.CreateDirectory(dir, PermessiSoloAdmin()); return; }
+            di.SetAccessControl(PermessiSoloAdmin());  // SYSTEM puo' sempre riscrivere i permessi
         }
 
         public static void Pausa(double secondi) { Thread.Sleep((int)(secondi * 1000)); }

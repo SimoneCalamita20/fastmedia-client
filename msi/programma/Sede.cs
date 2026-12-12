@@ -20,6 +20,10 @@ namespace Fastmedia
 
         private const int VERSIONE = 1, F_INTERNA = 16, F_CHIAVE32 = 32, F_CODICE18 = 64, F_API_HOST = 128;
 
+        // Cosa puo' arrivare in --sede (FMSEDE): un token o un nome di file. Mai virgolette, separatori di percorso o
+        // caratteri strani; il senso vero lo controllano DalTesto/DalNome qui sotto.
+        public static readonly Regex FORMATO = new Regex(@"^[A-Za-z0-9 ._()\-]{0,400}\z");
+
         /// <summary>Il testo dopo «-licensed-»; "" se nel nome non c'e' (file rinominato o pacchetto generico).</summary>
         public static bool NomeConSede(string percorso)
         {

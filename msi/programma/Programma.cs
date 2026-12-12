@@ -35,6 +35,73 @@ namespace Fastmedia
         private static bool tecnici;
         private static string Arg(string n) { string v; return arg.TryGetValue(n, out v) ? v : ""; }
 
+        // La riga di comando la scrive l'MSI (costruisci.py). GENERICO arriva da una proprieta' PRIVATA messa dall'MSI
+        // (type 51) solo se vale esattamente "1", quindi non e' piu' un valore di chi installa; FMSEDE e OriginalDatabase
+        // restano interpolati ma FMSEDE lo puo' mettere solo un amministratore (non e' in SecureCustomProperties) e un
+        // percorso non puo' contenere virgolette. In piu' la trattiamo tutta come non fidata: la riga grezza deve avere la
+        // forma «verbo (--chiave valore)...» con i valori o fra virgolette senza virgolette dentro o senza spazi (cosi' una
+        // virgoletta "sfondata" rompe la forma ed e' rifiutata); ogni verbo accetta solo le sue chiavi; chiave sconosciuta,
+        // ripetuta o senza valore, o valore fuori formato: tutto si ferma senza toccare il PC.
+        private static readonly Dictionary<string, string[]> AMMESSI = new Dictionary<string, string[]>
+        {
+            { "installa", new[] { "programma", "impronta", "versione", "release", "variante", "generico", "sede", "msi"
+#if PROVE
+                , "console"
+#endif
+            } },
+            { "disinstalla", new[] { "variante" } },
+#if PROVE
+            { "leggi-nome", new[] { "msi", "scrivi" } },
+            { "prova", new[] { "programma", "impronta", "versione", "release", "variante", "generico", "console", "sede", "msi", "prova" } },
+#endif
+        };
+
+        private static readonly Dictionary<string, Regex> FORMATO = new Dictionary<string, Regex>
+        {
+            { "programma", new Regex(@"^[A-Za-z0-9._-]{1,64}\z") },   // solo un nome di file, mai un percorso
+            { "impronta", new Regex(@"^[0-9a-fA-F]{64}\z") },
+            { "versione", new Regex(@"^[0-9]{1,5}(\.[0-9]{1,5}){0,3}\z") },
+            { "release", new Regex(@"^[A-Za-z0-9._-]{0,40}\z") },
+            { "variante", new Regex(@"^(tecnici)?\z") },
+            { "generico", new Regex(@"^1?\z") },                      // solo "1" o niente (lo mette l'MSI, non chi installa)
+            { "sede", Sede.FORMATO },                                 // token o nome del file: stesse regole di Sede
+            { "msi", new Regex(@"^[^""]{0,400}\z", RegexOptions.Singleline) },  // un percorso non ha virgolette
+#if PROVE
+            { "console", new Regex(@"^(http://127\.0\.0\.1:[0-9]{1,5})?\z") },
+            { "prova", new Regex(@"^[a-z-]{1,20}\z") },
+            { "scrivi", new Regex(@"^[^""]{1,400}\z", RegexOptions.Singleline) },
+#endif
+        };
+
+        // la riga grezza deve essere: exe (fra virgolette o senza spazi) + (chiave/valore)... con valori senza virgolette dentro
+        private static readonly Regex RIGA_GREZZA = new Regex(
+            "^\\s*(?:\"[^\"]*\"|[^\\s\"]+)(?:\\s+(?:--[a-z][a-z-]*|\"[^\"]*\"|[^\\s\"]+))*\\s*\\z");
+
+        private static string Breve(string t) { return Regex.Replace(t ?? "", "[^ -~]", "?").Substring(0, Math.Min(40, (t ?? "").Length)); }
+
+        private static Dictionary<string, string> LeggiArgomenti(string verbo, string[] a)
+        {
+            var d = new Dictionary<string, string>();
+            string[] ammessi;
+            if (!AMMESSI.TryGetValue(verbo, out ammessi)) return d;   // verbo sconosciuto: Main restituisce 2
+            if (!RIGA_GREZZA.IsMatch(Environment.CommandLine ?? "")) throw new Fermo("Riga di comando malformata (virgolette fuori posto).");
+            var set = new HashSet<string>(ammessi);
+            for (var i = 1; i < a.Length; i += 2)
+            {
+                var chiave = a[i] ?? "";
+                if (!chiave.StartsWith("--") || chiave.Length <= 2) throw new Fermo("Argomento inatteso sulla riga di comando: " + Breve(chiave));
+                chiave = chiave.Substring(2);
+                if (!set.Contains(chiave)) throw new Fermo("Argomento non riconosciuto: --" + Breve(chiave));
+                if (d.ContainsKey(chiave)) throw new Fermo("Argomento ripetuto: --" + chiave);
+                if (i + 1 >= a.Length) throw new Fermo("Argomento senza valore: --" + chiave);
+                var valore = a[i + 1] ?? "";
+                Regex f;
+                if (FORMATO.TryGetValue(chiave, out f) && !f.IsMatch(valore)) throw new Fermo("Valore non valido per --" + chiave + ": " + Breve(valore));
+                d[chiave] = valore;
+            }
+            return d;
+        }
+
         // programma in uso (RustDesk ufficiale o FastmediaAssistenza) e stato del passaggio dall'uno all'altro
         private static string app = RD, exe = RdExe, idVecchio = "";
         private static bool togliUfficiale, migra;
@@ -42,21 +109,34 @@ namespace Fastmedia
 
         private static int Main(string[] a)
         {
-            arg = new Dictionary<string, string>();
-            for (var i = 1; i + 1 < a.Length; i += 2) arg[a[i].TrimStart('-')] = a[i + 1];
-            tecnici = Arg("variante") == "tecnici";
-            // solo per le prove: una console finta su questo stesso PC. Nessun altro indirizzo si accetta.
-            if (Regex.IsMatch(Arg("console"), "^http://127\\.0\\.0\\.1:[0-9]{1,5}\\z")) Sis.Console = Arg("console");
+            var verbo = a.Length > 0 ? a[0] : "";
             try
             {
-                switch (a.Length > 0 ? a[0] : "")
+                arg = LeggiArgomenti(verbo, a);
+            }
+            catch (Fermo e) { Sis.Scrivi("FERMO: " + e.Message); return 1603; }
+            tecnici = Arg("variante") == "tecnici";
+#if PROVE
+            // Console finta su questo stesso PC: SOLO nella build di prova, mai in quella distribuita (il controllo in
+            // costruzione fallisce se questa scritta finisce nell'MSI da pubblicare). In produzione la console e' fissa.
+            const string ConsoleDiProva = "FASTMEDIA_PROVE_CONSOLE_LOCALE_7Q";
+            if (Regex.IsMatch(Arg("console"), "^http://127\\.0\\.0\\.1:[0-9]{1,5}\\z")) { Sis.Console = Arg("console"); Sis.Scrivi(ConsoleDiProva + ": " + Sis.Console); }
+#endif
+            try
+            {
+                switch (verbo)
                 {
                     case "installa": Installa(); return 0;
                     case "disinstalla": Disinstalla(); return 0;
+#if PROVE
                     case "leggi-nome":   // per le prove: legge il nome e scrive quello che ha capito, senza toccare il PC
                         var s = Sede.DalNome(Arg("msi"));
                         File.WriteAllText(Arg("scrivi"), s == null ? "non valido" : string.Join("|", s.Host, s.Api, s.Chiave, s.Codice, s.Interna, s.Config()));
                         return s == null ? 1 : 0;
+                    case "prova":        // per le prove: controlla gli argomenti o la scelta della sede, senza toccare il PC
+                        if (Arg("prova") == "sede") { var sd = ScegliSede(); Sis.Scrivi("prova sede: " + (sd == null ? "(nessuna)" : sd.Testo)); }
+                        return 0;
+#endif
                     default: return 2;
                 }
             }
@@ -75,7 +155,7 @@ namespace Fastmedia
         {
             var sede = ScegliSede();
             if (sede != null && !tecnici) ControllaAltroServer(sede);
-            Directory.CreateDirectory(Sis.Stato);
+            Sis.BlindaCartella(Sis.Stato);
             if (sede == null && (File.Exists(RdExe) || File.Exists(FmExe)))
             { Sis.Scrivi("Pacchetto senza sede: un programma di assistenza c'e' gia', non lo tocco"); return; }
 
@@ -106,28 +186,38 @@ namespace Fastmedia
         /// <summary>Precedenza: riga di msiexec (FMSEDE=...), nome del file, valore ricordato sul PC (riparazione).</summary>
         private static Sede ScegliSede()
         {
+            // la sede scelta ora: dal parametro FMSEDE, se no dal nome del file (niente dei due = null)
+            Sede nuova = null;
             var riga = Arg("sede");
             if (riga != "")
             {
-                var r = Sede.NomeConSede(riga) ? Sede.DalNome(riga) : Sede.DalTesto(riga);
-                if (r == null) throw new Fermo("FMSEDE non valido: copialo di nuovo dalla console.");
-                return r;
+                nuova = Sede.NomeConSede(riga) ? Sede.DalNome(riga) : Sede.DalTesto(riga);
+                if (nuova == null) throw new Fermo("FMSEDE non valido: copialo di nuovo dalla console.");
             }
-            var msi = Arg("msi");
-            if (Sede.NomeConSede(msi))
+            else
             {
-                var r = Sede.DalNome(msi);
-                if (r == null) throw new Fermo("Il nome del file e' rovinato (" + Path.GetFileName(msi) + "): scaricalo di nuovo e non cambiargli nome.");
-                return r;
+                var msi = Arg("msi");
+                if (Sede.NomeConSede(msi))
+                {
+                    nuova = Sede.DalNome(msi);
+                    if (nuova == null) throw new Fermo("Il nome del file e' rovinato (" + Path.GetFileName(msi) + "): scaricalo di nuovo e non cambiargli nome.");
+                }
             }
+            // la sede di un'installazione precedente
+            Sede ricordata;
             using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var k = b.OpenSubKey(ChiaveRegistro))
+                ricordata = k == null ? null : Sede.DalTesto(Convert.ToString(k.GetValue(NomeRicordo) ?? ""));
+            if (nuova == null)
             {
-                var r = k == null ? null : Sede.DalTesto(Convert.ToString(k.GetValue(NomeRicordo) ?? ""));
-                if (r != null) { Sis.Scrivi("Sede ricordata da un'installazione precedente"); return r; }
+                if (ricordata != null) { Sis.Scrivi("Sede ricordata da un'installazione precedente"); return ricordata; }
+                if (Arg("generico") == "1") return null;
+                throw new Fermo("Nel nome del file manca la sede (il file e' stato rinominato?): scaricalo di nuovo e aprilo senza cambiargli nome.");
             }
-            if (Arg("generico") == "1") return null;
-            throw new Fermo("Nel nome del file manca la sede (il file e' stato rinominato?): scaricalo di nuovo e aprilo senza cambiargli nome.");
+            // Cambiare il server di un PC gia' installato spetta a un amministratore. Chi non lo e' non puo' arrivare fin
+            // qui: una riparazione o reinstallazione la ferma prima l'MSI (azione FmSoloAdmin), e FMSEDE non e' fra le
+            // proprieta' che un utente normale puo' passare (SecureCustomProperties). Questo e' solo un promemoria.
+            return nuova;
         }
 
         private static string NomeRicordo { get { return tecnici ? "SedeTecnici" : "Sede"; } }

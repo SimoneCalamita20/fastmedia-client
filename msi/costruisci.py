@@ -19,6 +19,19 @@ from xml.sax.saxutils import escape
 QUI = os.path.dirname(os.path.abspath(__file__))
 DATA = 1704067200   # 01/01/2024: data fissa dei file nel pacchetto
 SPAZIO = uuid.UUID("0b1f6f0e-2f53-4d0c-9a53-6a7d1e0c9b61")
+PROVE = os.environ.get("FM_PROVE") == "1"   # build di prova (con la console finta), mai da pubblicare
+# scritte che possono stare solo nella build di prova, mai in un file da pubblicare (ASCII e UTF-16 del programma .NET)
+PAROLE_DI_PROVA = ["FMCONSOLE", "--console", r"127\.0\.0\.1", "FASTMEDIA_PROVE_CONSOLE_LOCALE"]
+
+
+def senza_console_di_prova(f):
+    """Nelle build da pubblicare controlla che la console finta non sia finita nel file; nelle build di prova non controlla."""
+    if PROVE:
+        return
+    dati = open(f, "rb").read()
+    trovate = [m for m in PAROLE_DI_PROVA if m.encode() in dati or m.encode("utf-16-le") in dati]
+    if trovate:
+        raise SystemExit(f"{os.path.basename(f)}: il file da pubblicare contiene la console di prova ({', '.join(trovate)})")
 
 
 def guid(*pezzi):
@@ -34,9 +47,14 @@ def wxs(nome_file, p, prog, ver, contenuto):
     x = lambda t: escape(t, {'"': "&quot;"})  # noqa: E731
     marchio = p["programma"] == "marchio"
     apri = r"FastmediaAssistenza\FastmediaAssistenza.exe" if marchio else r"RustDesk\rustdesk.exe"
+    # GENERICO non entra piu' nella riga di comando: un'azione type 51 (FmGen) mette una proprieta' PRIVATA a "1" solo se
+    # GENERICO vale esattamente "1", quindi niente che chi installa possa scrivere finisce fra gli argomenti di SYSTEM.
+    # La console finta (--console) c'e' solo nelle build di prova (FM_PROVE=1), mai in quelle da pubblicare.
     arg = (f'installa --programma "{prog["file"]}" --impronta {prog["sha256"]} --versione {prog["versione"]} '
            + (f'--release {prog["release"]} ' if marchio else "") + ("--variante tecnici " if tecnici else "")
-           + '--generico "[GENERICO]" --console "[FMCONSOLE]" --sede "[FMSEDE]" --msi "[OriginalDatabase]"')
+           + '--generico "[FmGen]" '
+           + ('--console "[FMCONSOLE]" ' if PROVE else "")
+           + '--sede "[FMSEDE]" --msi "[OriginalDatabase]"')
     dis = "disinstalla" + (" --variante tecnici" if tecnici else "")
     c = lambda i, f, corto: (f'<Component Id="{i}" Guid="{guid("file", f)}" Win64="yes"><File Id="F{i}" Source="{f}" '  # noqa: E731
                              f'Name="{corto}|{f}" KeyPath="yes"/></Component>')
@@ -49,6 +67,8 @@ def wxs(nome_file, p, prog, ver, contenuto):
     <!-- i file si ricopiano sempre: se no Windows, trovando lo stesso FastmediaInstalla.exe del pacchetto di prima, decide di non
          copiarlo, poi toglie il pacchetto di prima e il file non c'e' piu' (errore 2753) -->
     <Property Id="REINSTALLMODE" Value="amus"/>
+    <!-- AdminUser vero solo per un vero amministratore (non per una riparazione elevata chiesta da un utente normale) -->
+    <Property Id="MSIUSEREALADMINDETECTION" Value="1"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
     <Property Id="ARPCONTACT" Value="Fastmedia srl - 071-2901106"/>
     <Property Id="ARPURLINFOABOUT" Value="https://www.fastmedia.it"/>
@@ -65,10 +85,12 @@ def wxs(nome_file, p, prog, ver, contenuto):
     <Feature Id="Tutto" Level="1"><ComponentRef Id="Programma"/><ComponentRef Id="Installa"/><ComponentRef Id="Icona"/></Feature>
     <CustomAction Id="FmInstalla" FileKey="FInstalla" ExeCommand="{x(arg)}" Execute="deferred" Impersonate="no" Return="check"/>
     <CustomAction Id="FmDisinstalla" FileKey="FInstalla" ExeCommand="{dis}" Execute="deferred" Impersonate="no" Return="ignore"/>
+    <CustomAction Id="FmGen" Property="FmGen" Value="1"/>
     <CustomAction Id="FmEx" Property="FMEXPLORER" Value="[WindowsFolder]explorer.exe"/>
     <CustomAction Id="FmApri" Property="FMEXPLORER" ExeCommand="&quot;[ProgramFiles64Folder]{apri}&quot;" Execute="immediate" Return="asyncNoWait"/>
     <InstallExecuteSequence>
       <Custom Action="FmDisinstalla" After="UnpublishFeatures">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="FmGen" Before="FmInstalla">GENERICO="1"</Custom>
       <Custom Action="FmInstalla" After="InstallFiles">NOT REMOVE</Custom>
       <Custom Action="FmEx" Before="InstallInitialize"/>
       <Custom Action="FmApri" After="InstallFinalize">NOT REMOVE AND UILevel &gt; 3</Custom>
@@ -128,6 +150,7 @@ def costruisci(programmi, installa, uscita):
     conf = json.load(open(os.path.join(QUI, "pacchetti.json"), encoding="utf-8"))
     ver = conf["versione"]
     os.makedirs(uscita, exist_ok=True)
+    senza_console_di_prova(installa)   # il programma da pubblicare non deve avere dentro la console di prova
     righe = []
     for nome_file, p in conf["pacchetti"].items():
         prog = conf[p["programma"]]
@@ -145,12 +168,19 @@ def costruisci(programmi, installa, uscita):
             subprocess.run(["wixl", "-a", "x64", "-o", "fm.msi", "fm.wxs"], cwd=t, env=env, check=True)
             msi = os.path.join(t, "fm.msi")
             sql = [
-                # proprieta' accettate anche da chi non e' amministratore: solo GENERICO (winget). FMSEDE e FMCONSOLE no: chi fa
-                # riparare il programma senza essere amministratore non deve poter scegliere la sede o la console di SYSTEM
-                "UPDATE `Property` SET `Value` = 'GENERICO;WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;"
+                # Nessuna proprieta' di chi installa passa all'azione di SYSTEM: GENERICO non e' piu' qui (lo legge solo la
+                # condizione di FmGen), FMSEDE e FMCONSOLE nemmeno. Restano le WIX_* che mette l'installer stesso. Cosi' chi
+                # ripara o reinstalla senza essere amministratore non puo' scegliere ne' la sede ne' la console di SYSTEM.
+                "UPDATE `Property` SET `Value` = 'WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;"
                 "WIX_UPGRADE_DETECTED' WHERE `Property` = 'SecureCustomProperties'",
                 # la versione di prima si toglie dentro la transazione: se quella nuova si ferma, Windows la rimette
-                "UPDATE `InstallExecuteSequence` SET `Sequence` = 1501 WHERE `Action` = 'RemoveExistingProducts'"]
+                "UPDATE `InstallExecuteSequence` SET `Sequence` = 1501 WHERE `Action` = 'RemoveExistingProducts'",
+                # Riparazione o reinstallazione chiesta da chi NON e' amministratore: ci si ferma subito (type 19), prima di
+                # InstallInitialize, quindi niente gira come SYSTEM su sua richiesta e il PC resta com'e'. Prima installazione
+                # (Installed vuoto) e disinstallazione (REMOVE) passano; un vero amministratore passa (AdminUser).
+                riga("CustomAction", Action="FmSoloAdmin", Type=19,
+                     Target="Per riparare o reinstallare Fastmedia Assistenza serve un amministratore. Apri il programma della console da un account amministratore. Il computer resta com era."),
+                riga("InstallExecuteSequence", Action="FmSoloAdmin", Condition="Installed AND NOT REMOVE AND NOT AdminUser", Sequence=1498)]
             # quello che si legge nella finestra mentre lavora, e al posto dell'errore 1722 «problema con questo pacchetto»
             sql += [riga("ActionText", Action="FmInstalla", Description="Installo il programma di assistenza e lo collego a Fastmedia: ci vuole qualche minuto"),
                     riga("ActionText", Action="FmDisinstalla", Description="Tolgo il programma di assistenza"),
@@ -165,6 +195,7 @@ def costruisci(programmi, installa, uscita):
             for q in sql:
                 subprocess.run(["msibuild", msi, "-q", q], check=True, env=env)
             uguale_sempre(msi, guid("pacchetto", nome_file, ver, contenuto))
+            senza_console_di_prova(msi)   # anche l'MSI da pubblicare: niente --console / FMCONSOLE / console locale
             os.replace(msi, os.path.join(uscita, nome_file))
         righe.append(f"{sha(os.path.join(uscita, nome_file))}  {nome_file}")
     open(os.path.join(uscita, "SHA256SUMS.txt"), "w").write("\n".join(righe) + "\n")

@@ -4,6 +4,8 @@
     <TargetFramework>net45</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>7.3</LangVersion>
+    <!-- build di prova (dotnet build -p:Prove=true): accende la console finta per le prove. Mai nei file da pubblicare. -->
+    <DefineConstants Condition="'$(Prove)'=='true'">$(DefineConstants);PROVE</DefineConstants>
     <AssemblyName>FastmediaInstalla</AssemblyName>
     <RootNamespace>Fastmedia</RootNamespace>
     <Company>Fastmedia srl</Company>
