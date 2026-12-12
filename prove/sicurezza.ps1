@@ -166,13 +166,28 @@ Write-Host "===== comando ====="; & ([scriptblock]::Create((Get-Content -Raw pro
 $ico = ((New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Fastmedia Assistenza.lnk").IconLocation) -replace ',\d+$', ''
 $regOk = @(Get-Content ricevuti.jsonl -EA SilentlyContinue | Where-Object { $_ -match '/registra' }).Count
 Esito "comando rilanciato dopo l'MSI: registrato" ($regOk -eq 1) $regOk
-Esito "icona del collegamento leggibile da un utente normale" ($ico -and (Test-Path $ico) -and (Come-Normale "cmd.exe" "/c type `"$ico`" > nul" 30) -eq 0) $ico
+# si prova come fa Windows col collegamento (PrivateExtractIcons). Non con «type» di cmd: quello prima elenca la cartella, che e'
+# chiusa, e dice «Access is denied» anche se il file si legge
+Set-Content "$lav\icona.ps1" @'
+param($f)
+Add-Type -Namespace FM -Name Ico -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint PrivateExtractIconsW(string f, int i, int x, int y, IntPtr[] h, uint[] id, uint n, uint flags);'
+$h = New-Object IntPtr[] 1; $id = New-Object uint32[] 1
+$n = [FM.Ico]::PrivateExtractIconsW($f, 0, 32, 32, $h, $id, 1, 0)
+if ($n -eq 1 -and $h[0] -ne [IntPtr]::Zero) { exit 0 } else { exit 5 }
+'@ -Encoding ASCII
+function Icona-Normale($f) { Come-Normale "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File $lav\icona.ps1 $f" 60 }
+$lnkIco = Icona-Normale $ico
+Esito "un utente normale estrae l'icona del collegamento" ($ico -eq "$stato\fastmedia.ico" -and $lnkIco -eq 0) "$ico -> $lnkIco"
+# confronto: la stessa icona coi permessi della cartella, com'era prima della correzione, non deve riuscire
+[IO.File]::WriteAllBytes("$stato\controllo.ico", [IO.File]::ReadAllBytes($ico)); $cIco = Icona-Normale "$stato\controllo.ico"
+Esito "confronto: icona coi permessi di prima, l'utente normale non la estrae" ($cIco -eq 5) $cIco
+Remove-Item "$stato\controllo.ico" -Force
 Stop-Process -Id $console.Id -Force -EA SilentlyContinue
 
 # === pulizia: tolgo il prodotto (da amministratore)
 if ($codice) { MsiAdmin "/x $codice" "disinstalla" | Out-Null }
 # dopo la disinstallazione una cartella chiusa rimasta li' nasconderebbe l'icona al prossimo comando
-Esito "dopo la disinstallazione: cartella tolta, o icona ancora leggibile" (-not (Test-Path $stato) -or ((Test-Path "$stato\fastmedia.ico") -and (Come-Normale "cmd.exe" "/c type `"$stato\fastmedia.ico`" > nul" 30) -eq 0)) (@(Get-ChildItem $stato -Force -EA SilentlyContinue | % Name) -join ', ')
+Esito "dopo la disinstallazione: cartella tolta, o icona ancora leggibile" (-not (Test-Path $stato) -or ((Test-Path "$stato\fastmedia.ico") -and (Icona-Normale "$stato\fastmedia.ico") -eq 0)) (@(Get-ChildItem $stato -Force -EA SilentlyContinue | % Name) -join ', ')
 
 Write-Host ""
 if ($errori.Count) { Write-Host "PROVE DI SICUREZZA FALLITE: $($errori.Count)"; $errori | ForEach-Object { Write-Host " - $_" }; exit 1 }
