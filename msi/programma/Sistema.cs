@@ -82,12 +82,19 @@ namespace Fastmedia
                 Directory.Move(dir, parte); di = new DirectoryInfo(dir);   // se non ci riesce e' un errore: ci si ferma prima di installare
                 Scrivi("Cartella " + dir + " creata da un utente: messa da parte in " + parte);
             }
+#if PROVE
+            if (PrimaDiCreare != null) { var f = PrimaDiCreare; PrimaDiCreare = null; f(); }   // prove: la cartella compare proprio adesso
+#endif
             if (!di.Exists) { Directory.CreateDirectory(dir, PermessiSoloAdmin()); return; }
             di.SetAccessControl(PermessiSoloAdmin());  // SYSTEM puo' sempre riscrivere i permessi
             foreach (var f in di.GetFiles())
                 if ((f.Attributes & FileAttributes.ReparsePoint) != 0 || !ProprietarioFidato(f.GetAccessControl(AccessControlSections.Owner)))
                 { Scrivi("Tolgo " + f.FullName + ": non l'ha scritto un amministratore"); f.Delete(); }
         }
+
+#if PROVE
+        public static Action PrimaDiCreare;
+#endif
 
         public static void Pausa(double secondi) { Thread.Sleep((int)(secondi * 1000)); }
 

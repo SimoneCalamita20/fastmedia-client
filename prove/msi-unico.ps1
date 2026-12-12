@@ -92,6 +92,7 @@ switch ($env:CASO) {
 }
 "nomi" {
   foreach ($x in @("Fastmedia-Assistenza.msi", "$a-rotto.msi", "Fastmedia-Assistenza-licensed-.msi")) { $f = File-Msi "Fastmedia-Assistenza.msi" $x; Esito "nome senza sede o rovinato ($($x.Length)): si ferma" ((Msi "/i `"$f`"") -eq 1603 -and -not (Test-Path $rd)) }
+  Esito "nel nostro registro non c'e' il testo della sede" ((Select-String -Path $log -Pattern 'nome del file' -Quiet) -and -not (Select-String -Path $log -SimpleMatch $n.interna.Substring(0, 30) -Quiet))
   Esito "errore che spiega dove guardare" (Select-String -Path msi.log -Encoding Unicode -Pattern 'Installazione fermata' -Quiet)
   $exe = "$env:TEMP\FastmediaInstalla.exe"; Copy-Item msi/FastmediaInstalla.exe $exe
   foreach ($x in @("$a.msi", "$a(1).msi", "$a (12).msi", "$a-1.msi", "$a - Copia.msi", "copia di $a.msi")) {
@@ -122,9 +123,13 @@ switch ($env:CASO) {
 }
 "marchio-passaggio" {
   $id = RustDesk-Di-Prima $n.chiaveA
+  # profilo di un altro utente: li' SYSTEM non deve scrivere niente
+  $altro = "$env:SystemDrive\Users\finto\AppData\Roaming"; New-Item -ItemType Directory -Force "$altro\RustDesk\config" | Out-Null
+  Set-Content "$altro\RustDesk\config\RustDesk_prova.toml" "prova = 'x'"
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   Esito "passaggio a FastmediaAssistenza: uscita 0" ((Msi "/i `"$f`"") -eq 0)
   Esito "stesso ID ($id)" ((Id $fm) -eq $id)
+  Esito "nel profilo degli utenti SYSTEM non ha scritto niente" ((Test-Path "$altro\RustDesk\config\RustDesk_prova.toml") -and -not (Test-Path "$altro\FastmediaAssistenza")) (@(Get-ChildItem -Recurse "$altro\FastmediaAssistenza" -EA SilentlyContinue | % Name) -join ', ')
   Esito "RustDesk tolto, FastmediaAssistenza acceso e collegato" (-not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
   Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
   Esito "niente collegamenti doppi" (-not (Test-Path "$menu\Fastmedia Assistenza.lnk"))
@@ -175,6 +180,20 @@ switch ($env:CASO) {
   $t = "$(Get-Content -Raw $ls -EA SilentlyContinue)"
   $t -split "`r?`n" | Select-String 'AdminUser|FmSoloAdmin|MSIUSEREALADMIN' | Select-Object -First 8 | ForEach-Object { Write-Host "  | $_" }
   Esito "di nuovo da SYSTEM: reinstallato, il blocco per i non amministratori non lo ferma" ((Get-ScheduledTaskInfo prova).LastTaskResult -eq 0 -and $t -match 'Skipping action: FmSoloAdmin' -and $t -match 'Doing action: FmInstalla' -and (Chiave RustDesk) -eq $n.chiaveA)
+}
+"cartelle" {
+  # cartelle di SYSTEM (build di prova). L'utente qui e' amministratore: conta di chi e' la cartella e con quali permessi
+  $exe = "$env:TEMP\FastmediaInstalla.exe"; Copy-Item msi/FastmediaInstalla.exe $exe; $stato = "$env:ProgramData\Fastmedia"
+  function Chiusa($d) { $a = Get-Acl $d; $a.AreAccessRulesProtected -and $a.Owner -match 'SYSTEM|Administrators' -and -not @($a.Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators' }).Count }
+  $p = Start-Process $exe "prova --prova cartelle" -Wait -PassThru; $t = "$(Select-String -Path $log -SimpleMatch 'prova temp: ' | Select-Object -Last 1 | % Line)" -replace '.*prova temp: ', ''
+  Write-Host "  temporanea dei programmi lanciati: $t"; $temp = ($t -split ';')[0]
+  Esito "TEMP e TMP dei programmi lanciati: una cartella nostra" ($p.ExitCode -eq 0 -and $t -eq "$stato\temp;$stato\temp") $t
+  Esito "cartella temporanea chiusa agli utenti normali" ((Test-Path $temp) -and (Chiusa $temp))
+  # la cartella compare, di un altro proprietario, fra il controllo e la creazione
+  Remove-Item $stato -Recurse -Force; $u = "$stato-di-un-utente"; New-Item -ItemType Directory $u | Out-Null; Set-Content "$u\piantato.txt" x
+  icacls $u /setowner "*S-1-5-32-545" | Out-Null; Esito "cartella di prova di un altro proprietario" ((Get-Acl $u).Owner -match 'Users') (Get-Acl $u).Owner
+  $p = Start-Process $exe "prova --prova cartelle" -Wait -PassThru
+  Esito "cartella comparsa all'ultimo momento: messa da parte, la nostra e' di SYSTEM o Administrators e chiusa" ($p.ExitCode -eq 0 -and (Test-Path $stato) -and -not (Test-Path $u) -and (Chiusa $stato) -and -not (Test-Path "$stato\piantato.txt") -and @(Get-ChildItem "$stato.non-fidata-*").Count -eq 1) (Get-Acl $stato).Owner
 }
 default { throw "caso sconosciuto" }
 }

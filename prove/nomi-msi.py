@@ -48,6 +48,8 @@ if __name__ == "__main__":
     h = lambda n: f"sede-{n}.prova.invalid"  # noqa: E731
     print("interna=" + testo(h("a"), chiave("a"), "https://" + h("a"), codice("a"), True))
     print("dedicata=" + testo(h("b"), chiave("b"), "https://" + h("b"), codice("b")))
+    # la sede del comando generato dalla console di prova (prove/comando-spento.ps1): per le prove «comando dopo l'MSI»
+    print("sede59=" + testo("sede59.prova.local", "K" * 43 + "=", "https://sede59.prova.local", "CODICEprova59abcdefgh"))
     print("configA=" + config(h("a"), chiave("a"), "https://" + h("a")))
     print("solo=" + testo(h("a"), chiave("a"), "https://console.prova.invalid", "", True))   # tecnici: l'API e' la console
     print("chiaveA=" + chiave("a")); print("chiaveB=" + chiave("b")); print("chiaveX=" + chiave("x")); print("codiceA=" + codice("a"))

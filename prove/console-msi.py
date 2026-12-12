@@ -1,5 +1,6 @@
 """Finta console su 127.0.0.1:8800 per le prove dell'MSI unico. Dati inventati. Le risposte si leggono da risposte.json."""
 import json
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
@@ -12,6 +13,12 @@ class H(BaseHTTPRequestHandler):
         b = json.dumps(r).encode()
         self.send_response(int(r.pop("stato", 200))); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def do_GET(self):   # l'icona che scarica il comando dell'accesso diretto
+        ok = self.path == "/static/fastmedia.ico"
+        b = open("msi/fastmedia.ico", "rb").read() if ok and os.path.exists("msi/fastmedia.ico") else b"icona finta"
+        self.send_response(200 if ok else 404); self.send_header("Content-Length", str(len(b) if ok else 0)); self.end_headers()
+        if ok: self.wfile.write(b)
 
     def log_message(self, *a):
         pass

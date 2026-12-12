@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, system, sicurezza]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, system, cartelle, sicurezza]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione

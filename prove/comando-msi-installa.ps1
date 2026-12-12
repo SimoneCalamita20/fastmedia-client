@@ -75,21 +75,37 @@ $installatoOra = $false
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm2'; $marchioSha = '78A4181F1D97E61F763679E48D5FD80DEA019B66894CB5B77C94EF6D2BD148C5'   # vuoti: interruttore spento in console
-$conMarchio = ($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe)
+$marchioRel = 'v1.5.3-fm2'; $marchioSha = 'E70C03B66FF309C3C652A30708E1145A2D98DB6C0E88113CFC677307F03C0D03'   # vuoti: interruttore spento in console
+$soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
+$conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
+$togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
+if ($conMarchio -and (Test-Path -LiteralPath $rdExe)) {
+  # revisore del lavoro 59: l'ID di RustDesk si legge prima di toccare niente. RustDesk si toglie solo se alla fine
+  # FastmediaAssistenza ha lo stesso ID; se l'ID non si legge, o FastmediaAssistenza c'e' gia' con un altro ID (es.
+  # installato dalla pagina download), non si tocca niente e si resta su RustDesk come prima
+  for ($i = 0; $i -lt 5 -and -not $idVecchio; $i++) { $idVecchio = ((& $rdExe --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if (-not $idVecchio) { Start-Sleep -Seconds 2 } }
+  $idFm = ""; if (Test-Path -LiteralPath $fmExe) { $idFm = ((& $fmExe --get-id | Out-String).Trim()) -replace '[^0-9]', '' }
+  if (-not $idVecchio -or ((Test-Path -LiteralPath $fmExe) -and $idFm -ne $idVecchio)) {
+    Scrivi "Resto su RustDesk: $(if (-not $idVecchio) { 'ID di RustDesk non leggibile' } else { "FastmediaAssistenza c'e' gia' con un altro ID ($idFm, RustDesk $idVecchio)" }). Avvisa Fastmedia."
+    $conMarchio = $false; $idVecchio = ""
+  } else {
+    $togliUfficiale = $true   # alla fine si toglie il RustDesk ufficiale (dopo il controllo dell'ID)
+    $migra = -not (Test-Path -LiteralPath $fmExe)
+  }
+}
 if ($conMarchio) { $app = "FastmediaAssistenza"; $exe = $fmExe; $proc = "FastmediaAssistenza" } else { $app = "RustDesk"; $exe = $rdExe; $proc = "rustdesk" }
 $svcName = $app
-$togliUfficiale = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
 function Rimetti-Ufficiale {
-  # qualcosa non e' andato: via FastmediaAssistenza appena messo e la sua configurazione copiata, RustDesk come prima
-  if (Test-Path -LiteralPath $fmExe) { try { $q = Start-Process -FilePath $fmExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) } catch {} }
-  foreach ($d in @($fmCreati)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
-  Remove-Item -LiteralPath (Join-Path $env:ProgramData "Fastmedia\programma-release.txt") -Force -ErrorAction SilentlyContinue
+  # qualcosa non e' andato: via FastmediaAssistenza appena messo (solo se messo adesso) e la sua configurazione copiata,
+  # RustDesk come prima
+  if ($migra) {
+    if (Test-Path -LiteralPath $fmExe) { try { $q = Start-Process -FilePath $fmExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) } catch {} }
+    foreach ($d in @($fmCreati)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath (Join-Path $env:ProgramData "Fastmedia\programma-release.txt") -Force -ErrorAction SilentlyContinue
+  }
   try { Set-Service -Name RustDesk -StartupType Automatic -ErrorAction Stop; Start-Service -Name RustDesk -ErrorAction SilentlyContinue } catch {}
 }
 if ($conMarchio) {
-  $togliUfficiale = Test-Path -LiteralPath $rdExe   # alla fine si toglie il RustDesk ufficiale (dopo il controllo dell'ID)
-  $migra = $togliUfficiale -and -not (Test-Path -LiteralPath $fmExe)
   $segnoRel = Join-Path $env:ProgramData "Fastmedia\programma-release.txt"
   $relInst = ""; if (Test-Path -LiteralPath $segnoRel) { $relInst = (Get-Content -LiteralPath $segnoRel -Raw).Trim() }
   if ($marchioRel -and (-not (Test-Path -LiteralPath $fmExe) -or $relInst -ne $marchioRel)) {
@@ -100,9 +116,10 @@ if ($conMarchio) {
       Scrivi "ERRORE: il programma scaricato non e' quello di Fastmedia (impronta diversa). Non installo niente, avvisa Fastmedia."
       exit 1603
     }
+    # revisore: un errore qui dentro ($ErrorActionPreference = "Stop") non deve lasciare RustDesk fermo e disattivato
+    try {
     if ($migra) {
       # passaggio da RustDesk: si ferma RustDesk e si copia la sua configurazione col nome nuovo (stesso ID e stessa chiave)
-      $idVecchio = ((& $rdExe --get-id | Out-String).Trim()) -replace '[^0-9]', ''
       Scrivi "Passo da RustDesk a FastmediaAssistenza tenendo lo stesso ID ($idVecchio)"
       Stop-Service -Name RustDesk -Force -ErrorAction SilentlyContinue
       try { Set-Service -Name RustDesk -StartupType Disabled -ErrorAction Stop } catch {}
@@ -116,7 +133,7 @@ if ($conMarchio) {
         # sicurezza: niente link/junction nella cartella di RustDesk (un utente potrebbe puntare a file di sistema)
         $sospetto = $false; $q = $da
         for ($i = 0; $i -lt 3; $i++) { $it = Get-Item -LiteralPath $q -Force -ErrorAction SilentlyContinue; if (-not $it -or ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true; break }; $q = Split-Path -Parent $q }
-        if ((Test-Path -LiteralPath (Join-Path $r "FastmediaAssistenza")) -and ((Get-Item -LiteralPath (Join-Path $r "FastmediaAssistenza") -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true }
+        foreach ($q in @((Join-Path $r "FastmediaAssistenza"), $a)) { if ((Test-Path -LiteralPath $q) -and ((Get-Item -LiteralPath $q -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $sospetto = $true } }
         if ($sospetto) { Scrivi "Salto $da (collegamento inatteso)"; continue }
         if (-not (Test-Path -LiteralPath (Join-Path $r "FastmediaAssistenza"))) { [void]$fmCreati.Add((Join-Path $r "FastmediaAssistenza")) }
         New-Item -ItemType Directory -Force -Path $a | Out-Null
@@ -139,9 +156,15 @@ if ($conMarchio) {
       Scrivi "Installazione di FastmediaAssistenza non riuscita$(if ($migra) { ': RustDesk resta com''era' })."
       exit 1603
     }
+    } catch {
+      if ($migra) { Rimetti-Ufficiale }
+      Scrivi "Installazione di FastmediaAssistenza non riuscita ($($_.Exception.Message))$(if ($migra) { ': RustDesk resta com''era' })."
+      exit 1603
+    }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $segnoRel) | Out-Null
     [IO.File]::WriteAllText($segnoRel, $marchioRel)
-  } elseif ($togliUfficiale) {
+  }
+  if ($togliUfficiale -and -not $migra) {
     # FastmediaAssistenza c'e' gia' e c'e' anche RustDesk: RustDesk fermo subito (stesso ID), tolto alla fine
     Stop-Service -Name RustDesk -Force -ErrorAction SilentlyContinue
     try { Set-Service -Name RustDesk -StartupType Disabled -ErrorAction Stop } catch {}
@@ -160,8 +183,12 @@ if (Test-Path -LiteralPath $exe) { $installata = "$((Get-Item -LiteralPath $exe)
 $vecchia = $true
 try { $vecchia = ([version](($installata -replace '[^0-9.].*$', ''))) -lt [version]$ver } catch {}
 $installatoOra = $false
-if ($vecchia) {
-  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "78A4181F1D97E61F763679E48D5FD80DEA019B66894CB5B77C94EF6D2BD148C5") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
+if ($vecchia -and $marchioRel) {
+  # revisore del lavoro 59: in questo MSI c'e' FastmediaAssistenza, non RustDesk (si e' restati su RustDesk perche' l'ID
+  # non si poteva controllare): RustDesk non si aggiorna
+  Scrivi "RustDesk resta la versione '$installata' (questo MSI contiene FastmediaAssistenza)"
+} elseif ($vecchia) {
+  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "E70C03B66FF309C3C652A30708E1145A2D98DB6C0E88113CFC677307F03C0D03") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
   Scrivi "Installo RustDesk $ver (prima: '$installata')"
   $inst = Start-Process -FilePath $setup -ArgumentList "--silent-install" -PassThru
   for ($i = 0; $i -lt 90; $i++) {
@@ -207,7 +234,7 @@ if ($installatoOra -or $fatta -ne $cfg) {
 # lavoro 59: dopo il passaggio da RustDesk l'ID deve essere lo stesso; poi via il RustDesk ufficiale
 $id = ""
 for ($i = 0; $i -lt 15 -and -not $id; $i++) { $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if (-not $id) { Start-Sleep -Seconds 2 } }
-if ($idVecchio -and $id -ne $idVecchio) {
+if ($togliUfficiale -and (-not $id -or (-not $nuovoId -and $id -ne $idVecchio))) {
   Scrivi "Dopo il passaggio a FastmediaAssistenza l'ID non e' piu' quello di prima ($idVecchio, ora $id): rimetto RustDesk com'era. Avvisa Fastmedia."
   Rimetti-Ufficiale
   exit 1603

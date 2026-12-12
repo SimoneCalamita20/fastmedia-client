@@ -135,6 +135,7 @@ namespace Fastmedia
                         return s == null ? 1 : 0;
                     case "prova":        // per le prove: controlla gli argomenti o la scelta della sede, senza toccare il PC
                         if (Arg("prova") == "sede") { var sd = ScegliSede(); Sis.Scrivi("prova sede: " + (sd == null ? "(nessuna)" : sd.Testo)); }
+                        if (Arg("prova") == "cartelle") ProvaCartelle();
                         return 0;
 #endif
                     default: return 2;
@@ -155,7 +156,7 @@ namespace Fastmedia
         {
             var sede = ScegliSede();
             if (sede != null && !tecnici) ControllaAltroServer(sede);
-            Sis.BlindaCartella(Sis.Stato);
+            PreparaCartelle();
             if (sede == null && (File.Exists(RdExe) || File.Exists(FmExe)))
             { Sis.Scrivi("Pacchetto senza sede: un programma di assistenza c'e' gia', non lo tocco"); return; }
 
@@ -182,6 +183,24 @@ namespace Fastmedia
             if (sede == null) Sis.Scrivi("Installato senza sede: per collegarlo usa il comando dell'accesso diretto o l'MSI della pagina download");
             Sis.Scrivi("Fatto. ID di questo computer: " + Sis.LeggiId(exe, 3));
         }
+
+        private static void PreparaCartelle()
+        {
+            Sis.BlindaCartella(Sis.Stato);
+        }
+
+#if PROVE
+        /// <summary>Per le prove: prepara le cartelle come «installa», poi scrive nel registro la cartella temporanea che vede un
+        /// programma lanciato da noi. Se c'e' C:\ProgramData\Fastmedia-di-un-utente, compare al posto della nostra proprio
+        /// fra il controllo e la creazione.</summary>
+        private static void ProvaCartelle()
+        {
+            var altra = Sis.Stato + "-di-un-utente";
+            if (Directory.Exists(altra)) Sis.PrimaDiCreare = () => Directory.Move(altra, Sis.Stato);
+            PreparaCartelle();
+            Sis.Scrivi("prova temp: " + Sis.Leggi(Path.Combine(Sis.Windows, @"System32\cmd.exe"), "/d /c echo %TEMP%;%TMP%"));
+        }
+#endif
 
         /// <summary>Precedenza: riga di msiexec (FMSEDE=...), nome del file, valore ricordato sul PC (riparazione).</summary>
         private static Sede ScegliSede()
