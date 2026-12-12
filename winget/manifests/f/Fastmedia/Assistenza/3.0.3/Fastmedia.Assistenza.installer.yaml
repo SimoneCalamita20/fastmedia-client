@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
 
 PackageIdentifier: Fastmedia.Assistenza
-PackageVersion: 3.0.2
+PackageVersion: 3.0.3
 InstallerType: msi
 Scope: machine
 InstallModes:
@@ -12,16 +12,16 @@ InstallerSwitches:
   Custom: GENERICO=1
 UpgradeBehavior: install
 ElevationRequirement: elevatesSelf
-ProductCode: '{6BA6DA0A-2C74-5451-8144-629EA85281E6}'
+ProductCode: '{59489C2D-A17A-53CE-A61A-FA4914422AD0}'
 AppsAndFeaturesEntries:
 - DisplayName: Fastmedia Assistenza Remota
   Publisher: Fastmedia srl
-  DisplayVersion: 3.0.2
-  ProductCode: '{6BA6DA0A-2C74-5451-8144-629EA85281E6}'
+  DisplayVersion: 3.0.3
+  ProductCode: '{59489C2D-A17A-53CE-A61A-FA4914422AD0}'
   UpgradeCode: '{6B2F2C1E-6E0A-4C5B-9D1A-2F3E4A5B6C7D}'
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.2/Fastmedia-Assistenza.msi
-  InstallerSha256: 5AABBD6E63234597508C7BD10B8F2F0FB07D7CC1C4BC10D0AC6397D5B11DFBF9
+  InstallerUrl: https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.3/Fastmedia-Assistenza.msi
+  InstallerSha256: EABD7C5CB367659B3FFC06C6B441C8F2BD4C9C2A3BCE2459A0827D9381165BCD
 ManifestType: installer
 ManifestVersion: 1.9.0

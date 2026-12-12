@@ -45,7 +45,7 @@ if ($altro) {
   if ('CODICEprova59abcdefgh' -ne '') {
     try {
       $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME; key = $altroKey; host = $altroHost } | ConvertTo-Json -Compress
-      Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
+      Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
     } catch {}
   }
 } elseif ($controllaConsole -and -not $giaNostro) {
@@ -54,7 +54,7 @@ if ($altro) {
   $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME } | ConvertTo-Json -Compress
   for ($t = 1; $t -le 3; $t++) {
     try {
-      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
+      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
       $motivo = ""; if ($rc.ferma) { $motivo = "$($rc.ferma)" }
       break
     } catch {
@@ -75,7 +75,7 @@ $installatoOra = $false
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm2'; $marchioSha = '056E6D32C909595048639294AA69B3C71403CF776AD1170AD63B2C1DB2B03DC7'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm2'; $marchioSha = '88E8D9A59292D9E0A3078A4D3C937F10F79B27821BA4E64BB692468CF9314F3C'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -190,7 +190,7 @@ if ($vecchia -and $marchioRel) {
   # non si poteva controllare): RustDesk non si aggiorna
   Scrivi "RustDesk resta la versione '$installata' (questo MSI contiene FastmediaAssistenza)"
 } elseif ($vecchia) {
-  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "056E6D32C909595048639294AA69B3C71403CF776AD1170AD63B2C1DB2B03DC7") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
+  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "88E8D9A59292D9E0A3078A4D3C937F10F79B27821BA4E64BB692468CF9314F3C") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
   Scrivi "Installo RustDesk $ver (prima: '$installata')"
   $inst = Start-Process -FilePath $setup -ArgumentList "--silent-install" -PassThru
   for ($i = 0; $i -lt 90; $i++) {
@@ -254,30 +254,35 @@ if ($codice) {
   # lo fa il comando della sede, in un blocco a parte (le sue variabili e i suoi return restano li'). Se la rete non c'e'
   # l'MSI resta installato: si rilancia l'MSI (riparazione) o il comando dalla console.
   Scrivi "Attivo l'accesso diretto dei tecnici"
-  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
+  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://localhost:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
 }
-# Simone, 11/12/2026: collegamenti col nome e l'icona di Fastmedia sul desktop e nel menu Start (il programma resta il
-# RustDesk ufficiale; cambia solo quello che il cliente vede dove clicca) e, per i clienti, «Fastmedia Hub».
+# Simone, 11 e 12/12/2026: un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu Start, al posto di quelli dei
+# programmi (cambia solo quello che si vede dove si clicca) e, per i clienti, «Fastmedia Hub».
 try {
   $fmIco = "$PSScriptRoot\fastmedia.ico"
   
   $fmSh = New-Object -ComObject WScript.Shell
-  $fmMenu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"
-  foreach ($fmDir in @($fmMenu, (Join-Path $env:PUBLIC "Desktop"))) {
+  $fmMenu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"; $fmDesk = Join-Path $env:PUBLIC "Desktop"
+  foreach ($fmDir in @($fmMenu, $fmDesk)) {
     if (-not (Test-Path -LiteralPath $fmDir)) { continue }
-    if ("$app" -eq "FastmediaAssistenza") {
-      # lavoro 59: il programma col marchio ha gia' i suoi collegamenti col logo; via quello che puntava a RustDesk
-      Remove-Item -LiteralPath (Join-Path $fmDir "Fastmedia Assistenza.lnk") -Force -ErrorAction SilentlyContinue
-      continue
-    }
-    $fmL = $fmSh.CreateShortcut((Join-Path $fmDir "Fastmedia Assistenza.lnk"))
-    $fmL.TargetPath = $exe; $fmL.WorkingDirectory = (Split-Path -Parent $exe)
-    $fmL.Description = "Assistenza remota Fastmedia (RustDesk)"
-    if (Test-Path -LiteralPath $fmIco) { $fmL.IconLocation = "$fmIco,0" }
+    $fmL = $fmSh.CreateShortcut((Join-Path $fmDir "Assistenza Fastmedia.lnk"))
+    $fmL.TargetPath = $exe; $fmL.Arguments = ""; $fmL.WorkingDirectory = (Split-Path -Parent $exe)
+    $fmL.Description = "Assistenza remota Fastmedia"
+    # il programma col marchio ha gia' il logo dentro; per RustDesk si usa la nostra icona
+    $fmL.IconLocation = "$exe,0"
+    if ("$app" -ne "FastmediaAssistenza" -and (Test-Path -LiteralPath $fmIco)) { $fmL.IconLocation = "$fmIco,0" }
     $fmL.Save()
   }
-  # il collegamento «RustDesk» sul desktop di tutti: al suo posto c'e' quello Fastmedia (nel menu Start resta)
-  Remove-Item -LiteralPath (Join-Path $env:PUBLIC "Desktop\RustDesk.lnk") -Force -ErrorAction SilentlyContinue
+  $fmNostri = @((Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"), (Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"))
+  $fmNostro = { param($l) try { (Test-Path -LiteralPath $l -PathType Leaf) -and ($fmNostri -contains $fmSh.CreateShortcut($l).TargetPath) } catch { $false } }
+  foreach ($fmN in @("Fastmedia Assistenza", "RustDesk Fastmedia", "FastmediaAssistenza", "RustDesk")) {
+    foreach ($fmDir in @($fmMenu, $fmDesk)) { $fmV = Join-Path $fmDir "$fmN.lnk"; if (& $fmNostro $fmV) { Remove-Item -LiteralPath $fmV -Force -ErrorAction SilentlyContinue } }
+    $fmC = Join-Path $fmMenu $fmN; $fmV = Join-Path $fmC "$fmN.lnk"
+    if ((Test-Path -LiteralPath $fmC -PathType Container) -and (-not (Test-Path -LiteralPath $fmV) -or (& $fmNostro $fmV))) {
+      Remove-Item -LiteralPath $fmV, (Join-Path $fmC "Uninstall $fmN.lnk") -Force -ErrorAction SilentlyContinue
+      if (-not @(Get-ChildItem -LiteralPath $fmC -Force -ErrorAction SilentlyContinue).Count) { Remove-Item -LiteralPath $fmC -Force -ErrorAction SilentlyContinue }
+    }
+  }
   if ($true) {
     $fmT = "[InternetShortcut]`r`nURL=https://hub.fastmedia.it/`r`n"
     if (Test-Path -LiteralPath $fmIco) { $fmT += "IconFile=$fmIco`r`nIconIndex=0`r`n" }

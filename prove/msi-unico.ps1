@@ -1,5 +1,6 @@
 ﻿# Prove su Windows dell'MSI unico (runner gia' isolato dalla produzione: prove/isola.ps1). CASO sceglie la prova.
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+. ./prove/collegamenti.ps1
 $errori = @(); $log = "$env:windir\Temp\fastmedia-rustdesk.log"
 $rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"; $fm = "$env:ProgramFiles\FastmediaAssistenza\FastmediaAssistenza.exe"
 $cartella = "$env:ProgramFiles\Fastmedia Assistenza"; $giu = "$env:USERPROFILE\Downloads"; New-Item -ItemType Directory -Force $giu | Out-Null
@@ -50,10 +51,14 @@ switch ($env:CASO) {
   Write-Host ($r[0].info | ConvertTo-Json)
   Esito "dati del PC raccolti" ($r[0].info.sistema -and $r[0].info.cpu -and $r[0].info.ram -match '^[0-9.]+ GB$' -and $r[0].info.ip -and $r[0].info.versione -match 'build')
   Esito "segreto del PC salvato" ((Get-Content -Raw $segreto) -eq "segretofintodiprova12345")
-  Esito "collegamenti (menu, desktop, Hub) e niente RustDesk sul desktop" ((Test-Path "$menu\Fastmedia Assistenza.lnk") -and (Test-Path "$env:PUBLIC\Desktop\Fastmedia Assistenza.lnk") -and ((Get-Content -Raw "$menu\Fastmedia Hub.url") -match 'URL=https://hub.fastmedia.it/') -and -not (Test-Path "$env:PUBLIC\Desktop\RustDesk.lnk"))
-  Esito "il collegamento apre RustDesk" ((New-Object -ComObject WScript.Shell).CreateShortcut("$menu\Fastmedia Assistenza.lnk").TargetPath -eq $rd)
+  Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu, aprono RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
+  Esito "collegamento a Fastmedia Hub" ((Get-Content -Raw "$menu\Fastmedia Hub.url") -match 'URL=https://hub.fastmedia.it/')
+  Collegamenti-Vecchi; Metti-Altrui
+  Esito "messi quelli di prima, per vedere se spariscono" (-not (Uno-Solo $rd))
   Esito "nessuno script e nessun PowerShell nell'MSI" (-not @(Get-ChildItem $cartella | Where-Object { $_.Extension -match 'ps1|cmd|bat|vbs' }).Count -and -not (Select-String -Path msi.log -Pattern 'powershell' -Quiet)) (@(Get-ChildItem $cartella | % Name) -join ', ')
   Esito "stesso file due volte: password nuova" ((Msi "/i `"$f`"") -eq 0 -and @(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].password -ne $r[0].password -and (Ricevuti registra)[1].segreto -eq "segretofintodiprova12345")
+  Esito "i «RustDesk» che aprono un altro programma restano" (Altrui-Restano) (Testo-Collegamenti)
+  Esito "aggiornando spariscono i collegamenti coi nomi di prima" (Uno-Solo $rd) (Testo-Collegamenti)
   Esito "riparazione da «App installate»: stessa sede, anche senza nome" ((Msi "/i $((Prodotti)[0].PSChildName) REINSTALL=ALL REINSTALLMODE=omus") -eq 0 -and @(Ricevuti registra).Count -eq 3 -and (Chiave RustDesk) -eq $n.chiaveA)
   # stesso MSI col nome di un'altra sede: passaggio al server dedicato del cliente
   Risposte ($si + @{ } | ForEach-Object { $x = $_.Clone(); $x["msi-server"] = @{ nostre = @($n.chiaveA); tolte = @() }; $x["registra"] = @{ ok = $true; giro = $true; giro_script = "# controllo finto`r`nexit 0" }; $x })
@@ -65,7 +70,7 @@ switch ($env:CASO) {
   Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
   Esito "Decisione 52: RustDesk tolto (prima non c'era)" (-not (Test-Path $rd) -and -not (Servizio RustDesk))
-  Esito "tolti collegamenti, attivita', cartella e sede ricordata" (-not (Test-Path "$menu\Fastmedia Assistenza.lnk") -and -not (Test-Path "$menu\Fastmedia Hub.url") -and -not (Test-Path $cartella) -and -not (Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
+  Esito "tolti collegamenti, attivita', cartella e sede ricordata" (-not (Testo-Collegamenti) -and -not (Test-Path "$menu\Fastmedia Hub.url") -and -not (Test-Path $cartella) -and -not (Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
 }
 "altro-server" {
   $id = RustDesk-Di-Prima $n.chiaveX; Esito "RustDesk di un altro server" ((Chiave RustDesk) -eq $n.chiaveX) (Chiave RustDesk)
@@ -79,6 +84,13 @@ switch ($env:CASO) {
   Esito "Decisione 56 chiesta lo stesso" (@(Ricevuti controlla).Count -ge 1)
   Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0); Start-Sleep 5
   Esito "Decisione 52: il RustDesk del cliente resta" ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running")
+  Esito "e riprende il suo collegamento, al posto del nostro" ((Testo-Collegamenti) -eq "desktop: rustdesk -> rustdesk.exe; menu: rustdesk -> rustdesk.exe") (Testo-Collegamenti)
+  # di nuovo, con due «RustDesk» che aprono un altro programma: il nostro sparisce, quelli non si toccano
+  Esito "installato di nuovo" ((Msi "/i `"$f`"") -eq 0 -and (Uno-Solo $rd)) (Testo-Collegamenti)
+  Metti-Altrui
+  Esito "disinstallato di nuovo: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0); Start-Sleep 5
+  Esito "i «RustDesk» che aprono un altro programma restano anche disinstallando, e non si riscrivono" (Altrui-Restano) (Testo-Collegamenti)
+  Esito "nel menu Start torna il RustDesk del cliente, il nostro non c'e' piu'" ((Testo-Collegamenti) -eq "menu: rustdesk -> rustdesk.exe") (Testo-Collegamenti)
 }
 "ferma" {
   Risposte @{ controlla = @{ ok = $true; ferma = "Questo PC risulta di un cliente con un server dedicato" } }
@@ -117,7 +129,7 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza.msi" "rinominato.msi"
   Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$cartella\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
-  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "3.0.2" -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
+  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "3.0.3" -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
   Esito "segno del vecchio MSI rispettato: disinstallando RustDesk si toglie" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Esito "RustDesk tolto" (-not (Test-Path $rd))
 }
@@ -132,15 +144,16 @@ switch ($env:CASO) {
   Esito "nel profilo degli utenti SYSTEM non ha scritto niente" ((Test-Path "$altro\RustDesk\config\RustDesk_prova.toml") -and -not (Test-Path "$altro\FastmediaAssistenza")) (@(Get-ChildItem -Recurse "$altro\FastmediaAssistenza" -EA SilentlyContinue | % Name) -join ', ')
   Esito "RustDesk tolto, FastmediaAssistenza acceso e collegato" (-not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
   Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
-  Esito "niente collegamenti doppi" (-not (Test-Path "$menu\Fastmedia Assistenza.lnk"))
+  Esito "un solo collegamento, apre FastmediaAssistenza" (Uno-Solo $fm) (Testo-Collegamenti)
   $g = File-Msi "Fastmedia-Assistenza.msi" "$a (2).msi"
   Esito "poi l'MSI col RustDesk ufficiale: non lo mette accanto" ((Msi "/i `"$g`"") -eq 0 -and -not (Test-Path $rd) -and (Id $fm) -eq $id)
-  Esito "disinstallazione: resta (ha preso il posto del programma del cliente)" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm))
+  Esito "disinstallazione: resta (ha preso il posto del programma del cliente), col suo collegamento" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm) -and (Uno-Solo $fm)) (Testo-Collegamenti)
 }
 "marchio-nuovo" {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   Esito "PC vuoto: FastmediaAssistenza installato e collegato" ((Msi "/i `"$f`"") -eq 0 -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA -and -not (Test-Path $rd))
-  Esito "disinstallazione: tolto" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and -not (Test-Path $fm))
+  Esito "un solo collegamento, apre FastmediaAssistenza" (Uno-Solo $fm) (Testo-Collegamenti)
+  Esito "disinstallazione: tolto, nessun collegamento" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and -not (Test-Path $fm) -and -not (Testo-Collegamenti)) (Testo-Collegamenti)
 }
 "interruttore" {
   # in console si accende «Passa a FastmediaAssistenza»: MSI ufficiale gia' sul PC, poi quello col marchio (stessa versione)
@@ -148,6 +161,7 @@ switch ($env:CASO) {
   $g = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a (1).msi"
   Esito "MSI col marchio sopra quello ufficiale: passa, stesso ID, una voce sola" ((Msi "/i `"$g`"") -eq 0 -and (Id $fm) -eq $id -and -not (Test-Path $rd) -and @(Prodotti).Count -eq 1)
   Esito "servizio acceso e collegato" ((Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
+  Esito "passando da un MSI all'altro il collegamento resta uno" (Uno-Solo $fm) (Testo-Collegamenti)
 }
 "marchio-errore" {
   # l'installazione di FastmediaAssistenza non riesce (cartella occupata da un file): RustDesk deve tornare com'era
@@ -162,7 +176,24 @@ switch ($env:CASO) {
   $id = RustDesk-Di-Prima $n.chiaveX
   $f = File-Msi "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-RustDesk-Tecnici-licensed-$($n.solo).msi"
   Esito "tecnici: RustDesk reimpostato, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and -not (Test-Path ricevuti.jsonl))
-  Esito "tecnici: collegamento suo, niente Hub" ((Test-Path "$menu\RustDesk Fastmedia.lnk") -and -not (Test-Path "$menu\Fastmedia Hub.url"))
+  Esito "tecnici: stesso collegamento dei clienti, niente Hub" ((Uno-Solo $rd) -and -not (Test-Path "$menu\Fastmedia Hub.url")) (Testo-Collegamenti)
+}
+"tecnici-marchio" {
+  # tecnico che ha gia' RustDesk: passa a FastmediaAssistenza con lo stesso ID e con la console come server API
+  $id = RustDesk-Di-Prima $n.chiaveX
+  $f = File-Msi "Fastmedia-Tecnici-marchio.msi" "Fastmedia-Tecnici-marchio-licensed-$($n.solo).msi"
+  Esito "tecnici col marchio sopra RustDesk: uscita 0, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and -not (Test-Path ricevuti.jsonl))
+  Esito "stesso ID, RustDesk tolto, servizio acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm)"
+  $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config\FastmediaAssistenza2.toml"
+  Esito "server della sede Fastmedia e console come server API" ((Chiave FastmediaAssistenza) -eq $n.chiaveA -and $t -match "api-server = 'https://console.prova.invalid'")
+  Esito "un solo collegamento, niente Hub" ((Uno-Solo $fm) -and -not (Test-Path "$menu\Fastmedia Hub.url")) (Testo-Collegamenti)
+  $u = File-Msi "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-RustDesk-Tecnici-licensed-$($n.solo).msi"
+  Esito "poi l'MSI dei tecnici col RustDesk ufficiale: si ferma, non mette due programmi" ((Msi "/i `"$u`"") -eq 1603 -and -not (Test-Path $rd) -and (Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and @(Prodotti).Count -eq 1)
+  # tornare indietro come dice la pagina: via il pacchetto e il programma, poi l'MSI di oggi
+  Esito "disinstallato il pacchetto: il programma resta (ha preso il posto di RustDesk)" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm))
+  $x = Start-Process $fm "--uninstall" -PassThru; for ($i = 0; $i -lt 60 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
+  Esito "poi si torna a RustDesk" (-not (Test-Path $fm) -and (Msi "/i `"$u`"") -eq 0 -and (Servizio RustDesk) -eq "Running" -and (Chiave RustDesk) -eq $n.chiaveA)
+  Esito "tornati a RustDesk: il collegamento resta uno" (Uno-Solo $rd) (Testo-Collegamenti)
 }
 "system" {
   # come GPO, Intune e Atera: msiexec lanciato da SYSTEM, percorso lungo

@@ -42,7 +42,9 @@ for k in ("azienda", "sito", "pagina_download"):
 
 # custom_.txt: lo legge read_custom_client() di RustDesk (la verifica della firma la toglie allowCustom.py).
 # app-name cambia APP_NAME a runtime: servizio, cartelle e file di configurazione prendono il nome nuovo.
-custom = {"app-name": nome, "default-settings": {}, "override-settings": {}}
+# Lavoro 67: via la scritta «Alimentato da...» sopra il logo (la nota su RustDesk e i sorgenti sono in Informazioni, patches/fastmedia.py);
+# la rubrica che si apre dopo «Accedi» e' quella dei clienti finche' il tecnico non ne sceglie un'altra (predefinito, non bloccato).
+custom = {"app-name": nome, "default-settings": {"current-ab-name": imp["rubrica"]}, "override-settings": {"hide-powered-by-me": "Y"}}
 custom_b64 = base64.b64encode(json.dumps(custom).encode("ascii")).decode("ascii")
 
 valori = {

@@ -181,7 +181,7 @@ Esito "MSI della sede del comando: uscita 0" ((MsiAdmin "/x $codice" "disinstall
 for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Start-Sleep 5
 Esito "MSI della sede del comando: installato" ((MsiAdmin "/i `"$lav\rel.msi`" FMSEDE=$($n.sede59)" "sede del comando") -eq 0 -and (Test-Path $rd)); $codice = Prodotto
 Write-Host "===== comando ====="; & ([scriptblock]::Create((Get-Content -Raw prove/comando-spento.ps1))) *>&1 | ForEach-Object { Write-Host "  | $_" }; Write-Host "==================="
-$ico = ((New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Fastmedia Assistenza.lnk").IconLocation) -replace ',\d+$', ''
+$ico = ((New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Assistenza Fastmedia.lnk").IconLocation) -replace ',\d+$', ''
 $regOk = @(Get-Content ricevuti.jsonl -EA SilentlyContinue | Where-Object { $_ -match '/registra' }).Count
 Esito "comando rilanciato dopo l'MSI: registrato" ($regOk -eq 1) $regOk
 $lnkIco = Icona-Normale $ico
