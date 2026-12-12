@@ -37,14 +37,19 @@ Remove-Item -LiteralPath (Join-Path $env:ProgramData "Fastmedia\configurazione-s
 # comando dell'accesso diretto scarica in ProgramData si toglie qui
 Remove-Item -LiteralPath (Join-Path $env:ProgramData "Fastmedia\fastmedia.ico") -Force -ErrorAction SilentlyContinue
 $fmMenu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"; $fmDesk = Join-Path $env:PUBLIC "Desktop"
+try {
+  $fmSh = New-Object -ComObject WScript.Shell
+  $fmNostri = @((Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"), (Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"))
+  $fmNostro = { param($l) try { (Test-Path -LiteralPath $l -PathType Leaf) -and ($fmNostri -contains $fmSh.CreateShortcut($l).TargetPath) } catch { $false } }
   foreach ($fmN in @("Fastmedia Assistenza", "RustDesk Fastmedia", "FastmediaAssistenza", "RustDesk")) {
-    foreach ($fmDir in @($fmMenu, $fmDesk)) { Remove-Item -LiteralPath (Join-Path $fmDir "$fmN.lnk") -Force -ErrorAction SilentlyContinue }
-    $fmC = Join-Path $fmMenu $fmN
-    if (Test-Path -LiteralPath $fmC -PathType Container) {
-      Remove-Item -LiteralPath (Join-Path $fmC "$fmN.lnk"), (Join-Path $fmC "Uninstall $fmN.lnk") -Force -ErrorAction SilentlyContinue
+    foreach ($fmDir in @($fmMenu, $fmDesk)) { $fmV = Join-Path $fmDir "$fmN.lnk"; if (& $fmNostro $fmV) { Remove-Item -LiteralPath $fmV -Force -ErrorAction SilentlyContinue } }
+    $fmC = Join-Path $fmMenu $fmN; $fmV = Join-Path $fmC "$fmN.lnk"
+    if ((Test-Path -LiteralPath $fmC -PathType Container) -and (-not (Test-Path -LiteralPath $fmV) -or (& $fmNostro $fmV))) {
+      Remove-Item -LiteralPath $fmV, (Join-Path $fmC "Uninstall $fmN.lnk") -Force -ErrorAction SilentlyContinue
       if (-not @(Get-ChildItem -LiteralPath $fmC -Force -ErrorAction SilentlyContinue).Count) { Remove-Item -LiteralPath $fmC -Force -ErrorAction SilentlyContinue }
     }
   }
+} catch { Scrivi "collegamenti di prima non tolti: $($_.Exception.Message)" }
 # FastmediaAssistenza che resta (aveva preso il posto del programma del cliente) tiene il suo collegamento; un RustDesk del cliente
 # che resta riprende il nome suo
 if ($toltoFm -or -not (Test-Path -LiteralPath $fmExe)) {
@@ -52,7 +57,7 @@ if ($toltoFm -or -not (Test-Path -LiteralPath $fmExe)) {
   if (-not $tolto -and (Test-Path -LiteralPath $exe)) {
     try {
       $fmSh = New-Object -ComObject WScript.Shell
-      foreach ($fmDir in @($fmMenu, $fmDesk)) { $fmL = $fmSh.CreateShortcut((Join-Path $fmDir "RustDesk.lnk")); $fmL.TargetPath = $exe; $fmL.WorkingDirectory = (Split-Path -Parent $exe); $fmL.Save() }
+      foreach ($fmDir in @($fmMenu, $fmDesk)) { $fmV = Join-Path $fmDir "RustDesk.lnk"; if (Test-Path -LiteralPath $fmV) { continue }; $fmL = $fmSh.CreateShortcut($fmV); $fmL.TargetPath = $exe; $fmL.WorkingDirectory = (Split-Path -Parent $exe); $fmL.Save() }
     } catch { Scrivi "collegamento di RustDesk non rimesso: $($_.Exception.Message)" }
   }
 }

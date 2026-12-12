@@ -53,10 +53,11 @@ switch ($env:CASO) {
   Esito "segreto del PC salvato" ((Get-Content -Raw $segreto) -eq "segretofintodiprova12345")
   Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu, aprono RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
   Esito "collegamento a Fastmedia Hub" ((Get-Content -Raw "$menu\Fastmedia Hub.url") -match 'URL=https://hub.fastmedia.it/')
-  Collegamenti-Vecchi
+  Collegamenti-Vecchi; Metti-Altrui
   Esito "messi quelli di prima, per vedere se spariscono" (-not (Uno-Solo $rd))
   Esito "nessuno script e nessun PowerShell nell'MSI" (-not @(Get-ChildItem $cartella | Where-Object { $_.Extension -match 'ps1|cmd|bat|vbs' }).Count -and -not (Select-String -Path msi.log -Pattern 'powershell' -Quiet)) (@(Get-ChildItem $cartella | % Name) -join ', ')
   Esito "stesso file due volte: password nuova" ((Msi "/i `"$f`"") -eq 0 -and @(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].password -ne $r[0].password -and (Ricevuti registra)[1].segreto -eq "segretofintodiprova12345")
+  Esito "i «RustDesk» che aprono un altro programma restano" (Altrui-Restano) (Testo-Collegamenti)
   Esito "aggiornando spariscono i collegamenti coi nomi di prima" (Uno-Solo $rd) (Testo-Collegamenti)
   Esito "riparazione da «App installate»: stessa sede, anche senza nome" ((Msi "/i $((Prodotti)[0].PSChildName) REINSTALL=ALL REINSTALLMODE=omus") -eq 0 -and @(Ricevuti registra).Count -eq 3 -and (Chiave RustDesk) -eq $n.chiaveA)
   # stesso MSI col nome di un'altra sede: passaggio al server dedicato del cliente
@@ -84,6 +85,12 @@ switch ($env:CASO) {
   Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0); Start-Sleep 5
   Esito "Decisione 52: il RustDesk del cliente resta" ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running")
   Esito "e riprende il suo collegamento, al posto del nostro" ((Testo-Collegamenti) -eq "desktop: rustdesk -> rustdesk.exe; menu: rustdesk -> rustdesk.exe") (Testo-Collegamenti)
+  # di nuovo, con due «RustDesk» che aprono un altro programma: il nostro sparisce, quelli non si toccano
+  Esito "installato di nuovo" ((Msi "/i `"$f`"") -eq 0 -and (Uno-Solo $rd)) (Testo-Collegamenti)
+  Metti-Altrui
+  Esito "disinstallato di nuovo: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0); Start-Sleep 5
+  Esito "i «RustDesk» che aprono un altro programma restano anche disinstallando, e non si riscrivono" (Altrui-Restano) (Testo-Collegamenti)
+  Esito "nel menu Start torna il RustDesk del cliente, il nostro non c'e' piu'" ((Testo-Collegamenti) -eq "menu: rustdesk -> rustdesk.exe") (Testo-Collegamenti)
 }
 "ferma" {
   Risposte @{ controlla = @{ ok = $true; ferma = "Questo PC risulta di un cliente con un server dedicato" } }

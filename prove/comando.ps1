@@ -28,6 +28,7 @@ if ($env:CASO -like "*migrazione") {
   $altro = "$env:SystemDrive\Users\finto\AppData\Roaming"; New-Item -ItemType Directory -Force "$altro\RustDesk\config" | Out-Null
   Set-Content "$altro\RustDesk\config\RustDesk_prova.toml" "prova = 'x'"
 }
+if ($env:CASO -like "*nuovo") { Metti-Altrui }
 if ($env:CASO -like "msi-*") {
   # come l'MSI: installa.ps1 accanto al programma (qui da amministratore, nell'MSI come SYSTEM)
   $dir = Join-Path $env:TEMP "msi59"; New-Item -ItemType Directory -Force $dir | Out-Null
@@ -54,6 +55,7 @@ if ($env:CASO -like "*migrazione") {
 }
 Esito "segreto del PC salvato" (Test-Path "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia\pc-segreto.txt")
 Esito "release installata ricordata" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -match '^v\d+\.\d+\.\d+-fm\d+$')
+if ($env:CASO -like "*nuovo") { Esito "i «RustDesk» che aprono un altro programma restano" (Altrui-Restano) (Testo-Collegamenti) }
 Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu" (Uno-Solo $fmExe) (Testo-Collegamenti)
 
 
@@ -67,12 +69,14 @@ if ($env:CASO -eq "nuovo") {
 }
 if ($env:CASO -like "msi-*") {
   Write-Host "===== disinstalla.ps1 dell'MSI ====="
+  Metti-Altrui
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir "disinstalla.ps1")
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  | $_" }
   for ($i = 0; $i -lt 90 -and (Test-Path $fmExe) -and $env:CASO -eq "msi-nuovo"; $i++) { Start-Sleep 2 }
   Write-Host "dopo: programma $(Test-Path $fmExe), servizio $((Get-Service FastmediaAssistenza -EA SilentlyContinue).Status), cartella: $(@(Get-ChildItem (Split-Path $fmExe) -EA SilentlyContinue | Select-Object -First 8 | ForEach-Object Name) -join ', ')"
   Write-Host "processi: $(@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Fastmedia' } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join ' || ')"
   Get-ChildItem "$env:windir\System32\config\systemprofile\AppData\Roaming\FastmediaAssistenza\log\uninstall*" -Recurse -File -EA SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 15 | ForEach-Object { Write-Host "   $_" } }
+  Esito "i «RustDesk» che aprono un altro programma restano anche disinstallando" (Altrui-Restano) (Testo-Collegamenti)
   Esito "dopo la disinstallazione: collegamento solo se il programma resta" $(if ($env:CASO -eq "msi-nuovo") { -not (Testo-Collegamenti) } else { Uno-Solo $fmExe }) (Testo-Collegamenti)
   if ($env:CASO -eq "msi-nuovo") { Esito "disinstallazione: FastmediaAssistenza tolto (l'aveva messo l'MSI su un PC vuoto)" (-not (Test-Path $fmExe) -and -not (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue)) }
   else { Esito "disinstallazione: FastmediaAssistenza resta (ha preso il posto del RustDesk del cliente)" ((Test-Path $fmExe) -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue)) }

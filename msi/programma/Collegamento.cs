@@ -43,5 +43,20 @@ namespace Fastmedia
             ((IPersistFile)l).Save(file, true);
             Marshal.FinalReleaseComObject(l);
         }
+
+        /// <summary>Il programma che il collegamento apre, "" se non si riesce a leggere.</summary>
+        public static string Punta(string file)
+        {
+            var l = (IShellLinkW)new ShellLink();
+            try
+            {
+                ((IPersistFile)l).Load(file, 0);   // 0 = sola lettura
+                var t = new StringBuilder(1024);
+                l.GetPath(t, t.Capacity, IntPtr.Zero, 0);
+                return t.ToString();
+            }
+            catch (Exception) { return ""; }
+            finally { Marshal.FinalReleaseComObject(l); }
+        }
     }
 }

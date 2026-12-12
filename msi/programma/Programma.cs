@@ -573,16 +573,26 @@ namespace Fastmedia
             catch (Exception e) { Sis.Scrivi("collegamenti Fastmedia non creati: " + e.Message); }
         }
 
+        /// <summary>Il collegamento apre uno dei due programmi nella sua cartella di serie? Se apre altro (per esempio un RustDesk del
+        /// cliente installato altrove o portatile) o non si riesce a leggere, non e' nostro e non si tocca.</summary>
+        private static bool Nostro(string l)
+        {
+            if (!File.Exists(l)) return false;
+            var t = Collegamento.Punta(l);
+            return t.Equals(RdExe, StringComparison.OrdinalIgnoreCase) || t.Equals(FmExe, StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>Deve restare un collegamento solo. «... Tray» in Esecuzione automatica non si tocca: e' l'avvio con Windows. Le
         /// cartelle del menu Start si tolgono solo se restano vuote.</summary>
         private static void TogliCollegamentiVecchi()
         {
             foreach (var n in NomiVecchi)
             {
-                foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, n + ".lnk"));
+                foreach (var l in CartelleCollegamenti.Select(d => Path.Combine(d, n + ".lnk")).Where(Nostro)) Sis.Togli(l);
                 var c = Path.Combine(CartelleCollegamenti[0], n);
-                if (!Directory.Exists(c)) continue;
-                Sis.Togli(Path.Combine(c, n + ".lnk"));
+                var dentro = Path.Combine(c, n + ".lnk");
+                if (!Directory.Exists(c) || File.Exists(dentro) && !Nostro(dentro)) continue;   // cartella di un altro programma
+                Sis.Togli(dentro);
                 Sis.Togli(Path.Combine(c, "Uninstall " + n + ".lnk"));
                 try { if (!Directory.EnumerateFileSystemEntries(c).Any()) Directory.Delete(c); } catch (Exception) { }
             }
@@ -596,7 +606,7 @@ namespace Fastmedia
             if (!toltoFm && File.Exists(FmExe)) return;
             foreach (var d in CartelleCollegamenti) Sis.Togli(Path.Combine(d, NomeCollegamento + ".lnk"));
             if (toltoRd || !File.Exists(RdExe)) return;
-            try { foreach (var d in CartelleCollegamenti.Where(Directory.Exists)) Collegamento.Crea(Path.Combine(d, RD + ".lnk"), RdExe, RD, ""); }
+            try { foreach (var l in CartelleCollegamenti.Where(Directory.Exists).Select(d => Path.Combine(d, RD + ".lnk")).Where(l => !File.Exists(l))) Collegamento.Crea(l, RdExe, RD, ""); }
             catch (Exception e) { Sis.Scrivi("collegamento di RustDesk non rimesso: " + e.Message); }
         }
 

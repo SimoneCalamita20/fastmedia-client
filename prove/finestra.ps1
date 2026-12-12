@@ -143,9 +143,9 @@ switch -Regex ($env:CASO) {
   Esito "entrato con utente e password" ((HaAccesso $app) -and @(Chiamate | Where-Object { $_ -eq 'POST /api/login -> 200' }).Count -eq 1)
   # senza toccare niente deve aprirsi la rubrica dei clienti (predefinita nel programma, non scritta nel profilo)
   Esito "dopo «Accedi» si apre da sola la rubrica «Clienti Fastmedia»" (@(Chiamate | Where-Object { $_ -match '/api/ab/peers.*fastmedia-clienti.* -> 200' }).Count -ge 1)
-  Posto $app; Foto "tecnici-4-rubrica-clienti"; Clic 420 330; Start-Sleep 3; Foto "tecnici-5-la-tendina-resta-libera"; Scrivi "{ESC}"
-  # «Collegati» dalla rubrica: doppio clic sul primo PC
-  Posto $app; DoppioClic 555 350; Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
+  # «Collegati» dalla rubrica: doppio clic sul primo PC, prima di aprire la tendina (se resta aperta il primo clic serve solo a chiuderla)
+  Posto $app; Foto "tecnici-4-rubrica-clienti"; DoppioClic 555 350; Start-Sleep 10; Foto "tecnici-6-collegati-dalla-rubrica"
+  Chiudi $app; Apri $app "tecnici-6b-riaperto"; Clic 420 330; Start-Sleep 3; Foto "tecnici-5-la-tendina-resta-libera"; Scrivi "{ESC}"
   # Microsoft: il programma apre il browser e aspetta; la pagina finta dice subito di si'
   Chiudi $app; Locale $app $false; Remove-Item oidc.txt -EA SilentlyContinue; Apri $app "tecnici-7-prima-di-microsoft"
   Clic 606 466; Start-Sleep 4; Clic 500 475; Start-Sleep 15

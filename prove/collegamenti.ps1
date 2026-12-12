@@ -16,3 +16,16 @@ function Collegamenti-Vecchi {
   # quelli lasciati dalle versioni di prima: si copiano da quello nuovo, aggiornando devono sparire
   foreach ($d in "$env:PUBLIC\Desktop", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs") { foreach ($v in "Fastmedia Assistenza", "RustDesk Fastmedia") { Copy-Item "$d\Assistenza Fastmedia.lnk" "$d\$v.lnk" } }
 }
+# Collegamenti «RustDesk» che aprono un altro programma (un RustDesk del cliente installato altrove o portatile): non sono nostri e devono
+# restare. Qui aprono il Blocco note. Altrui-Restano guarda e poi li toglie, per non confondere Uno-Solo.
+$altrui = "$env:PUBLIC\Desktop\RustDesk.lnk", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RustDesk\RustDesk.lnk"
+function Metti-Altrui {
+  $sh = New-Object -ComObject WScript.Shell
+  foreach ($l in $altrui) { New-Item -ItemType Directory -Force (Split-Path $l) | Out-Null; $c = $sh.CreateShortcut($l); $c.TargetPath = "$env:windir\notepad.exe"; $c.Save() }
+}
+function Altrui-Restano {
+  $sh = New-Object -ComObject WScript.Shell
+  $si = @($altrui | Where-Object { (Test-Path $_) -and $sh.CreateShortcut($_).TargetPath -like '*\notepad.exe' }).Count -eq 2
+  Remove-Item $altrui, (Split-Path $altrui[1]) -Force -EA SilentlyContinue
+  $si
+}
