@@ -40,7 +40,7 @@ function Foto($nome) {
 }
 function FotoDesktop($nome) {
   # il desktop e il menu Start come li vede chi usa il PC: finestre ridotte a icona, poi la ricerca del nome
-  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3; Foto "$nome-desktop"
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 10; Foto "$nome-desktop"
   [Windows.Forms.SendKeys]::SendWait("^{ESC}"); Start-Sleep 3; [Windows.Forms.SendKeys]::SendWait("assistenza"); Start-Sleep 6; Foto "$nome-menu-start"
   [Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1
   Write-Host "collegamenti: $(Testo-Collegamenti)"
@@ -100,7 +100,7 @@ switch -Regex ($env:CASO) {
   FotoDesktop "$($env:CASO)-0"
   Locale $app $false; Apri $app "$($env:CASO)-1-pulito"
   # Informazioni: la nota «Basato su RustDesk» e l'indirizzo dei sorgenti (AGPL-3.0)
-  Clic 887 24; Start-Sleep 4; Foto "$($env:CASO)-1b-impostazioni"; Clic 100 420; Start-Sleep 3; Foto "$($env:CASO)-1c-informazioni"
+  Clic 887 24; Start-Sleep 4; Foto "$($env:CASO)-1b-impostazioni"; Clic 118 383; Start-Sleep 4; Foto "$($env:CASO)-1c-informazioni"
   Chiudi $app; Locale $app $true; Modo "vecchia"; Apri $app "$($env:CASO)-2-accesso-vecchio-sede-di-oggi"
   Esito "la sede di oggi (410) lascia l'accesso vecchio nel profilo" (HaAccesso $app)
   Chiudi $app; Locale $app $true; Modo "nuova"; Remove-Item api-chiamate.txt; Apri $app "$($env:CASO)-3-accesso-vecchio-sede-corretta"
