@@ -46,6 +46,9 @@ def wxs(nome_file, p, prog, ver, contenuto):
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" SummaryCodepage="1252" Description="{x(p["nome"])}"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Sul computer c'e' gia' una versione piu' nuova di Fastmedia Assistenza Remota."/>
     <Media Id="1" Cabinet="fm.cab" EmbedCab="yes"/>
+    <!-- i file si ricopiano sempre: se no Windows, trovando lo stesso FastmediaInstalla.exe del pacchetto di prima, decide di non
+         copiarlo, poi toglie il pacchetto di prima e il file non c'e' piu' (errore 2753) -->
+    <Property Id="REINSTALLMODE" Value="amus"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
     <Property Id="ARPCONTACT" Value="Fastmedia srl - 071-2901106"/>
     <Property Id="ARPURLINFOABOUT" Value="https://www.fastmedia.it"/>
