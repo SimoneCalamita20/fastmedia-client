@@ -1,0 +1,115 @@
+# Prove che GUARDANO la finestra del programma (runner gia' isolato dalla produzione: prove/isola.ps1).
+# Installa, apre il programma da utente e salva le foto in foto/ (artefatto del giro). Le foto si guardano a mano: qui si
+# controlla solo quello che si puo' leggere (chiamate ricevute, accesso vecchio cancellato, schema dei collegamenti).
+# Dati inventati. ID e password che si vedono sono del runner, che sparisce a fine giro e non e' registrato da nessuna parte.
+$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+$errori = @(); New-Item -ItemType Directory -Force foto | Out-Null
+function Esito($t, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $t" } else { Write-Host "FALLISCE $t  [$extra]"; $script:errori += $t } }
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class W {
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int a, bool r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+[W]::SetProcessDPIAware() | Out-Null
+$n = @{}; python prove/nomi-msi.py | ForEach-Object { $k, $v = $_ -split '=', 2; $n[$k] = $v }
+$prog = @{ RustDesk = "$env:ProgramFiles\RustDesk\rustdesk.exe"; FastmediaAssistenza = "$env:ProgramFiles\FastmediaAssistenza\FastmediaAssistenza.exe" }
+
+function Modo($m) { [IO.File]::WriteAllText("$PWD\api-modo.txt", $m) }
+function Chiamate { @(Get-Content api-chiamate.txt -EA SilentlyContinue) }
+function Finestra($app) { @(Get-Process $app -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })[0] }
+function Foto($nome) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i)
+  $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$PWD\foto\$nome.png", [Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $i.Dispose(); Write-Host "foto: $nome ($($b.Width)x$($b.Height))"
+}
+function Chiudi($app) {
+  # solo le finestre dell'utente: il servizio e il suo --server restano accesi
+  Get-CimInstance Win32_Process -Filter "Name='$app.exe'" | Where-Object { "$($_.CommandLine)" -notmatch '--(service|server)' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -EA SilentlyContinue }
+  Start-Sleep 2
+}
+function Apri($app, $nome, $attesa = 20, $cred = $null) {
+  $x = @{ FilePath = $prog[$app]; WorkingDirectory = "C:\" }; if ($cred) { $x.Credential = $cred; $x.LoadUserProfile = $true }
+  Start-Process @x
+  for ($i = 0; $i -lt 30 -and -not (Finestra $app); $i++) { Start-Sleep 1 }
+  $f = Finestra $app; Esito "$nome`: la finestra si apre" ([bool]$f); if (-not $f) { Foto $nome; return }
+  Start-Sleep 3; [W]::MoveWindow($f.MainWindowHandle, 10, 10, 980, 680, $true) | Out-Null; [W]::SetForegroundWindow($f.MainWindowHandle) | Out-Null
+  Start-Sleep $attesa; Write-Host "titolo della finestra: $((Finestra $app).MainWindowTitle)"; Foto $nome
+}
+function Clic($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -m 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 80; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1 }
+function Scrivi($t) { [Windows.Forms.SendKeys]::SendWait($t); Start-Sleep 1 }
+function Locale($app, $vecchio, $radice = $env:APPDATA) {
+  # profilo dell'utente: programma in italiano, aperto sulla rubrica; con «vecchio» anche un accesso di prima (finto)
+  $d = "$radice\$app\config"; New-Item -ItemType Directory -Force $d | Out-Null; $o = "lang = 'it'`n"
+  if ($vecchio) { $o += "access_token = 'accessofintodiprima'`nuser_info = '{`"name`":`"tecnico.prova`",`"display_name`":`"`",`"email`":`"`",`"note`":`"`",`"status`":1,`"is_admin`":false}'`n" }
+  [IO.File]::WriteAllText("$d\$($app)_local.toml", "[options]`n$o`n[ui_flutter]`npeer-tab-index = '3'`n")
+}
+function HaAccesso($app) { $t = Get-Content -Raw "$env:APPDATA\$app\config\$($app)_local.toml"; [bool]([regex]::Match($t, "(?m)^access_token\s*=\s*['""][^'""]+").Success) }
+function Config($api) { $j = '{"host":"sede-a.prova.invalid","api":"' + $api + '","key":"' + $n.chiaveA + '"}'; $b = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($j)).Replace('+', '-').Replace('/', '_').ToCharArray(); [array]::Reverse($b); -join $b }
+function InstallaExe($da, $app) {
+  # il file col nome che da' la console, installato come premendo «Installa»
+  $f = "$env:TEMP\$($app.ToLower().Replace('fastmediaassistenza','FastmediaAssistenza'))-licensed-$(Config 'http://127.0.0.1:8800').exe"; Copy-Item $da $f -Force
+  $p = Start-Process $f "--silent-install" -PassThru
+  for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $prog[$app]) -and "$((Get-Service $app -EA SilentlyContinue).Status)" -eq "Running") { break } }
+  Start-Sleep 5; $f
+}
+function Id($e) { for ($i = 0; $i -lt 20; $i++) { $x = ((& $e --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($x) { return $x }; Start-Sleep 2 }; "" }
+
+Modo "vecchia"; Remove-Item api-chiamate.txt -EA SilentlyContinue
+$api = Start-Process python -ArgumentList "prove/api-finta.py" -PassThru -NoNewWindow; Start-Sleep 3
+
+switch -Regex ($env:CASO) {
+"^(cliente-marchio|cliente-rustdesk)$" {
+  $app = if ($env:CASO -eq "cliente-marchio") { "FastmediaAssistenza" } else { "RustDesk" }
+  $quale = if ($app -eq "RustDesk") { "Fastmedia-Assistenza.msi" } else { "Fastmedia-Assistenza-marchio.msi" }
+  $f = "$env:USERPROFILE\Downloads\Fastmedia-Assistenza-Prova-licensed-$($n.finestra).msi"; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; Copy-Item "msi/$quale" $f
+  $p = Start-Process msiexec.exe -ArgumentList "/i `"$f`" /qn" -PassThru; $p.WaitForExit(900000) | Out-Null
+  Esito "MSI installato" ($p.ExitCode -eq 0) $p.ExitCode
+  Chiudi $app
+  Locale $app $false; Apri $app "$($env:CASO)-1-pulito"
+  Chiudi $app; Locale $app $true; Modo "vecchia"; Apri $app "$($env:CASO)-2-accesso-vecchio-sede-di-oggi"
+  Esito "la sede di oggi (410) lascia l'accesso vecchio nel profilo" (HaAccesso $app)
+  Chiudi $app; Locale $app $true; Modo "nuova"; Remove-Item api-chiamate.txt; Apri $app "$($env:CASO)-3-accesso-vecchio-sede-corretta"
+  Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
+  Esito "chiesto currentUser, risposto 401" (@(Chiamate | Where-Object { $_ -eq 'POST /api/currentUser -> 401' }).Count -ge 1)
+  Esito "la sede corretta (401) fa cancellare l'accesso vecchio" (-not (HaAccesso $app))
+  # utente che non e' amministratore del PC
+  Chiudi $app
+  $pw = "Pv1!" + [guid]::NewGuid().ToString("N").Substring(0, 16); New-LocalUser normale -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+  Add-LocalGroupMember -SID S-1-5-32-545 -Member normale -EA SilentlyContinue
+  $c = New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\normale", (ConvertTo-SecureString $pw -AsPlainText -Force))
+  try { Apri $app "$($env:CASO)-4-utente-normale" 20 $c } catch { Write-Host "utente normale: non si riesce ad aprire ($($_.Exception.Message))" }
+}
+"^tecnici$" {
+  $app = "FastmediaAssistenza"; Modo "console"
+  $f = InstallaExe "msi/programmi/FastmediaAssistenza.exe" $app
+  Esito "installato col nome della console" (Test-Path $prog[$app])
+  Get-ChildItem "Registry::HKEY_CLASSES_ROOT" -EA SilentlyContinue | Where-Object { $_.PSChildName -match '^\.?(rustdesk|fastmediaassistenza)$' } | ForEach-Object { Write-Host "  schema: $($_.PSChildName)" }
+  $k = "Registry::HKEY_CLASSES_ROOT\fastmediaassistenza\shell\open\command"
+  Esito "schema fastmediaassistenza:// registrato" ((Test-Path $k) -and (Get-Item $k).GetValue("") -match 'FastmediaAssistenza\.exe')
+  Esito "rustdesk:// NON registrato dal programma col marchio" (-not (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk"))
+  Chiudi $app; Locale $app $false; Apri $app "tecnici-1-da-accedere"
+  # rubrica con un accesso valido (finto)
+  Chiudi $app; Locale $app $true; $t = "$env:APPDATA\$app\config\$($app)_local.toml"
+  [IO.File]::WriteAllText($t, [IO.File]::ReadAllText($t).Replace("accessofintodiprima", "tokenfintodiprova")); Apri $app "tecnici-2-rubrica"
+  # «Collegati» della console
+  Start-Process "fastmediaassistenza://connect/320000001@sede-a.prova.invalid?key=$([uri]::EscapeDataString($n.chiaveA))&password=passwordfinta"
+  Start-Sleep 12; Foto "tecnici-3-collegati"
+  Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
+  # chi ha gia' il RustDesk ufficiale: i due programmi insieme
+  $id = Id $prog[$app]; InstallaExe "msi/programmi/rustdesk-1.5.3-x86_64.exe" "RustDesk" | Out-Null; $id2 = Id $prog.RustDesk
+  Write-Host "due programmi insieme: stesso ID = $($id -eq $id2); servizi: $((Get-Service RustDesk, FastmediaAssistenza -EA SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Status)" }) -join ', ')"
+  Esito "installato anche RustDesk: i due schemi ci sono tutti e due" ((Test-Path $k) -and (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk\shell\open\command"))
+}
+default { throw "caso sconosciuto" }
+}
+Stop-Process -Id $api.Id -Force -EA SilentlyContinue
+if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK (le foto vanno guardate)" }

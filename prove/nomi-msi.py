@@ -54,4 +54,5 @@ if __name__ == "__main__":
     print("terza=" + testo(h("c"), chiave("c"), "https://" + h("c"), codice("c"))); print("chiaveC=" + chiave("c"))
     print("configA=" + config(h("a"), chiave("a"), "https://" + h("a")))
     print("solo=" + testo(h("a"), chiave("a"), "https://console.prova.invalid", "", True))   # tecnici: l'API e' la console
+    print("finestra=" + testo(h("a"), chiave("a"), "http://127.0.0.1:8800"))   # prove/finestra.ps1: API = prove/api-finta.py
     print("chiaveA=" + chiave("a")); print("chiaveB=" + chiave("b")); print("chiaveX=" + chiave("x")); print("codiceA=" + codice("a"))

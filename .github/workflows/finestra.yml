@@ -1,0 +1,48 @@
+# Prove che guardano la finestra del programma: installa, apre e salva le foto dello schermo (artefatti «foto-...»).
+# Non pubblica niente. Le foto vanno guardate da una persona o da chi fa il lavoro: il giro verde da solo non basta.
+name: Finestra
+on:
+  workflow_dispatch:
+  push:
+    branches: [finestra]
+    paths: ["prove/finestra.ps1", "prove/api-finta.py", "prove/nomi-msi.py", ".github/workflows/finestra.yml"]
+permissions:
+  contents: read
+jobs:
+  finestra:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: [cliente-marchio, cliente-rustdesk, tecnici]
+    steps:
+      # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Programmi e pacchetti gia' pubblicati, controllati con l'impronta
+        shell: bash
+        run: |
+          set -e
+          mkdir -p msi/programmi; R=https://github.com/${{ github.repository }}/releases/download
+          for f in Fastmedia-Assistenza.msi Fastmedia-Assistenza-marchio.msi SHA256SUMS.txt; do curl -fsSL -o "msi/$f" "$R/msi-v3.0.2/$f"; done
+          (cd msi && sha256sum -c --ignore-missing SHA256SUMS.txt)
+          python3 -c 'import json; c=json.load(open("msi/pacchetti.json")); [print(c[k]["file"], c[k]["sha256"], c[k]["da"]) for k in ("rustdesk","marchio")]' | tr -d '\r' |
+          while read -r f h u; do curl -fsSL -o "msi/programmi/$f" "$u"; echo "$h  msi/programmi/$f" | sha256sum -c; done
+      - name: Prova e foto
+        shell: powershell
+        env:
+          CASO: ${{ matrix.caso }}
+        run: ./prove/finestra.ps1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: foto-${{ matrix.caso }}
+          path: foto
+          if-no-files-found: ignore
+          retention-days: 14
