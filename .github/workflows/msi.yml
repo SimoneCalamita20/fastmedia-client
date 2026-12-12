@@ -22,7 +22,8 @@ jobs:
           msi/costruisci.sh "$PWD/rilascio"
           cp rilascio/SHA256SUMS.txt prima.txt; sleep 61
           msi/costruisci.sh "$PWD/rilascio"
-          diff prima.txt rilascio/SHA256SUMS.txt && echo "stessi byte nelle due costruzioni (release)"
+          diff prima.txt rilascio/SHA256SUMS.txt   # da solo su una riga: con «&& echo» un'impronta diversa non fermava il giro
+          echo "stessi byte nelle due costruzioni (release)"
           { echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

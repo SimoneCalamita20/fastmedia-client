@@ -89,11 +89,13 @@ def wxs(nome_file, p, prog, ver, contenuto):
     <CustomAction Id="FmEx" Property="FMEXPLORER" Value="[WindowsFolder]explorer.exe"/>
     <CustomAction Id="FmApri" Property="FMEXPLORER" ExeCommand="&quot;[ProgramFiles64Folder]{apri}&quot;" Execute="immediate" Return="asyncNoWait"/>
     <InstallExecuteSequence>
-      <Custom Action="FmDisinstalla" After="UnpublishFeatures">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
-      <Custom Action="FmGen" Before="FmInstalla">GENERICO="1"</Custom>
-      <Custom Action="FmInstalla" After="InstallFiles">NOT REMOVE</Custom>
-      <Custom Action="FmEx" Before="InstallInitialize"/>
-      <Custom Action="FmApri" After="InstallFinalize">NOT REMOVE AND UILevel &gt; 3</Custom>
+      <!-- numeri scritti a mano: con Before/After wixl sceglie a caso fra piu' posti validi, quindi cambiano le impronte e
+           FmDisinstalla puo' finire dopo RemoveFiles (3500), quando il programma che deve lanciare non c'e' piu' -->
+      <Custom Action="FmEx" Sequence="1402"/>
+      <Custom Action="FmDisinstalla" Sequence="1801">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="FmGen" Sequence="4001">GENERICO="1"</Custom>
+      <Custom Action="FmInstalla" Sequence="4002">NOT REMOVE</Custom>
+      <Custom Action="FmApri" Sequence="6601">NOT REMOVE AND UILevel &gt; 3</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>
