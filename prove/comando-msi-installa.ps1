@@ -1,7 +1,70 @@
 # Fastmedia Assistenza Remota - installazione dall'MSI. Sede: Sede Comando 59
 # La lancia l'MSI come SYSTEM. Registro: C:\Windows\Temp\fastmedia-rustdesk.log
 $ErrorActionPreference = "Stop"
+$fmDentroMsi = $true   # lavoro 68: il comando lanciato da qui non deve avviare una seconda installazione di Windows
+$fmSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
+$fmStato = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "Fastmedia"; $work = ""; $fmTemp0 = $env:TEMP; $fmTmp0 = $env:TMP
+function Fm-Collegamento($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; return [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) }
+function Fm-Fidato($p) {
+  # cartella o file di SYSTEM, degli amministratori o di Windows (TrustedInstaller), e non un collegamento
+  if (Fm-Collegamento $p) { return $false }
+  try { $di = (Get-Acl -LiteralPath $p -ErrorAction Stop).GetOwner([Security.Principal.SecurityIdentifier]).Value } catch { return $false }
+  return (@('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464') -contains $di)
+}
+function Fm-Permessi([bool]$leggibile) {
+  # tutto a SYSTEM e Administrators, niente agli altri; $leggibile: un file (l'icona) che gli utenti possono leggere
+  if ($leggibile) { $s = New-Object Security.AccessControl.FileSecurity; $er = [Security.AccessControl.InheritanceFlags]'None' }
+  else { $s = New-Object Security.AccessControl.DirectorySecurity; $er = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' }
+  $s.SetAccessRuleProtection($true, $false)
+  $chi = @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl')); if ($leggibile) { $chi += , @('S-1-5-32-545', 'ReadAndExecute') }
+  foreach ($c in $chi) {
+    $s.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($c[0])), [Security.AccessControl.FileSystemRights]$c[1],
+      $er, [Security.AccessControl.PropagationFlags]'None', [Security.AccessControl.AccessControlType]'Allow')))
+  }
+  return $s
+}
+# PowerShell 7 (Core) ha le stesse funzioni con un altro nome
+function Fm-Applica($cosa, $s) { if ($PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::SetAccessControl($cosa, $s) } else { $cosa.SetAccessControl($s) } }
+function Fm-Crea($d) {
+  # la cartella nasce gia' chiusa: non c'e' un momento in cui un utente ci puo' scrivere
+  $s = Fm-Permessi $false; $s.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))); $i = New-Object IO.DirectoryInfo($d)
+  if ($PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::Create($i, $s) } else { $i.Create($s) }
+}
+function Fm-Icona { $f = Join-Path $fmStato "fastmedia.ico"; if (Test-Path -LiteralPath $f -PathType Leaf) { Fm-Applica (New-Object IO.FileInfo($f)) (Fm-Permessi $true) } }
+function Fm-Blinda($d) {
+  for ($g = 0; $g -lt 3; $g++) {
+    if (Fm-Collegamento $d) { [IO.Directory]::Delete($d) }
+    # creata da un utente: chi ne e' il proprietario si puo' rimettere i permessi, quindi si mette da parte e se ne fa una nuova
+    if ((Test-Path -LiteralPath $d) -and -not (Fm-Fidato $d)) { [IO.Directory]::Move($d, "$d.non-fidata-$([guid]::NewGuid().ToString('N'))") }
+    Fm-Crea $d
+    if (-not (Test-Path -LiteralPath $d -PathType Container) -or -not (Fm-Fidato $d)) { continue }   # comparsa in quel momento: si riprova
+    Fm-Applica (New-Object IO.DirectoryInfo($d)) (Fm-Permessi $false)
+    foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force)) { if (-not (Fm-Fidato $f.FullName)) { [IO.File]::Delete($f.FullName) } }
+    return
+  }
+  throw "la cartella $d viene ricreata di continuo da un altro utente"
+}
+function Fm-Lavoro {
+  # cartella nuova, con un nome a caso, dentro quella chiusa: qui si scarica il programma da installare
+  $d = Join-Path $fmStato "lavoro-$([guid]::NewGuid().ToString('N'))"; Fm-Crea $d
+  if (-not (Fm-Fidato $d)) { throw "la cartella di lavoro non e' nostra" }
+  return $d
+}
+function Fm-Fine {
+  if ($work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+  # su certi PC i file scritti da un amministratore risultano suoi e non di «Administrators»: si sistemano, se no al prossimo giro
+  # Fm-Blinda li toglierebbe (sono i segni di cosa e' installato). La cartella e' chiusa: dentro ci sono solo file nostri
+  if (Fm-Fidato $fmStato) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $fmStato -File -Force -ErrorAction SilentlyContinue)) {
+      if ((Fm-Collegamento $f.FullName) -or (Fm-Fidato $f.FullName)) { continue }
+      try { $s = New-Object Security.AccessControl.FileSecurity; $s.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))); Fm-Applica (New-Object IO.FileInfo($f.FullName)) $s } catch {}
+    }
+  }
+  if ($fmSystem) { $env:TEMP = $fmTemp0; $env:TMP = $fmTmp0 }
+}
+# lavoro 68: in C:\Windows\Temp scrivono anche gli utenti: un registro messo li' da altri si toglie, non ci si scrive dentro
 $log = Join-Path $env:windir "Temp\fastmedia-rustdesk.log"
+if ((Test-Path -LiteralPath $log) -and -not (Fm-Fidato $log)) { try { [IO.File]::Delete($log) } catch {} }
 function Scrivi($t) { $r = "$(Get-Date -Format s) [msi] $t"; try { Add-Content -LiteralPath $log -Value $r } catch {} }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 $ver = "1.5.3"
@@ -18,14 +81,34 @@ $chiaviTolte = @()
 $hostSede = 'sede59.prova.local'
 $altro = ""; $altroKey = ""; $altroHost = ""
 $giaNostro = $false
+function Fm-LeggiProfili($n) {
+  # lavoro 68: se manca la configurazione del servizio si guarda quella degli utenti del PC. Il file si apre e poi si controlla di chi e' il file
+  # aperto: deve essere dell'utente di quel profilo. Cosi' un collegamento messo li' da un utente non fa leggere un file di altri
+  $amm = @(); try { $amm = @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { $_.SID.Value }) } catch {}
+  foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue)) {
+    $sid = $k.PSChildName; $pr = "$($k.GetValue('ProfileImagePath'))"
+    if ($sid -notmatch '^S-1-(5-21|12-1)-' -or -not $pr) { continue }
+    $fs = $null
+    try {
+      $f = Join-Path $pr "AppData\Roaming\$n\config\$($n)2.toml"
+      if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+      $fs = New-Object IO.FileStream($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+      if ($PSVersionTable.PSEdition -eq 'Core') { $di = [IO.FileSystemAclExtensions]::GetAccessControl($fs) } else { $di = $fs.GetAccessControl() }
+      $di = $di.GetOwner([Security.Principal.SecurityIdentifier]).Value
+      # «Administrators» solo se quell'utente e' gia' un amministratore del PC (programma aperto come amministratore)
+      if ($di -ne $sid -and -not ($di -eq 'S-1-5-32-544' -and ($sid -match '-500$' -or $amm -contains $sid))) { continue }
+      if ($fs.Length -le 1MB) { (New-Object IO.StreamReader($fs)).ReadToEnd() }
+    } catch {} finally { if ($fs) { $fs.Dispose() } }
+  }
+}
 # lavoro 59: sia RustDesk sia FastmediaAssistenza (il programma col marchio, stessa configurazione con un altro nome)
 foreach ($fmApp in @(@("RustDesk", "rustdesk.exe"), @("FastmediaAssistenza", "FastmediaAssistenza.exe"))) {
   if (-not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles "$($fmApp[0])\$($fmApp[1])"))) { continue }
-  $tomls = @("$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$($fmApp[0])\config\$($fmApp[0])2.toml") | Where-Object { Test-Path -LiteralPath $_ }
-  if (-not $tomls) { $tomls = @(Get-ChildItem -Path "$env:SystemDrive\Users\*\AppData\Roaming\$($fmApp[0])\config\$($fmApp[0])2.toml" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
-  foreach ($t in $tomls) {
+  $fmT = "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$($fmApp[0])\config\$($fmApp[0])2.toml"
+  $testi = @()
+  if (Test-Path -LiteralPath $fmT) { try { $testi = @([IO.File]::ReadAllText($fmT)) } catch {} } else { $testi = @(Fm-LeggiProfili $fmApp[0]) }
+  foreach ($txt in $testi) {
     try {
-      $txt = [IO.File]::ReadAllText($t)
       $mk = [regex]::Match($txt, '(?m)^\s*key\s*=\s*[''"]([^''"]*)[''"]')
       $mh = [regex]::Match($txt, '(?m)^\s*custom-rendezvous-server\s*=\s*[''"]([^''"]*)[''"]')
       $hPc = ($mh.Groups[1].Value -replace ':\d+$', '')
@@ -45,7 +128,7 @@ if ($altro) {
   if ('CODICEprova59abcdefgh' -ne '') {
     try {
       $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME; key = $altroKey; host = $altroHost } | ConvertTo-Json -Compress
-      Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
+      Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/server-sconosciuto' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 15 | Out-Null
     } catch {}
   }
 } elseif ($controllaConsole -and -not $giaNostro) {
@@ -54,7 +137,7 @@ if ($altro) {
   $corpo = @{ code = 'CODICEprova59abcdefgh'; hostname = $env:COMPUTERNAME } | ConvertTo-Json -Compress
   for ($t = 1; $t -le 3; $t++) {
     try {
-      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://localhost:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
+      $rc = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8800/api/pc/controlla' -Method Post -ContentType 'application/json' -Body $corpo -TimeoutSec 30
       $motivo = ""; if ($rc.ferma) { $motivo = "$($rc.ferma)" }
       break
     } catch {
@@ -66,8 +149,22 @@ if ($altro) {
 if ($motivo) {
   Scrivi "$motivo"; exit 1603
 }
-$stato = Join-Path $env:ProgramData "Fastmedia"
-New-Item -ItemType Directory -Force -Path $stato | Out-Null
+try {
+  Fm-Blinda $fmStato
+  Fm-Icona   # subito: la cartella adesso e' chiusa, ma i collegamenti che ci sono gia' devono vedere il logo
+  foreach ($d in @(Get-ChildItem -LiteralPath $fmStato -Directory -Force | Where-Object { $_.Name -like 'lavoro-*' -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) })) {
+    if (Fm-Fidato $d.FullName) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }   # avanzi di un giro interrotto
+  }
+  if ($fmSystem) {
+    # precauzione, come l'MSI unico: da SYSTEM TEMP e' C:\Windows\Temp, dove scrivono tutti. RustDesk 1.5.3 per gli script
+    # dell'installazione si fa gia' una cartella chiusa; TEMP serve al resto e alle versioni piu' vecchie
+    $fmT = Join-Path $fmStato "temp"; Fm-Blinda $fmT; $env:TEMP = $fmT; $env:TMP = $fmT
+  }
+} catch {
+  Scrivi "Non riesco a preparare una cartella chiusa agli altri utenti ($($_.Exception.Message)): non installo niente, avvisa Fastmedia."
+  exit 1603
+}
+$stato = $fmStato
 # lavoro 59: FastmediaAssistenza (interruttore in console, o gia' sul PC) oppure il RustDesk ufficiale come prima
 $cerafm = (Test-Path -LiteralPath (Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe")) -or (Test-Path -LiteralPath (Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"))
 $installatoOra = $false
@@ -75,7 +172,7 @@ $installatoOra = $false
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm2'; $marchioSha = '88E8D9A59292D9E0A3078A4D3C937F10F79B27821BA4E64BB692468CF9314F3C'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = '2C37CF9F69F663A910C4CDEF2E0B6C0959CBCDEAC96EF98D27506D3D87CA6258'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
@@ -190,7 +287,7 @@ if ($vecchia -and $marchioRel) {
   # non si poteva controllare): RustDesk non si aggiorna
   Scrivi "RustDesk resta la versione '$installata' (questo MSI contiene FastmediaAssistenza)"
 } elseif ($vecchia) {
-  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "88E8D9A59292D9E0A3078A4D3C937F10F79B27821BA4E64BB692468CF9314F3C") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
+  if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne "2C37CF9F69F663A910C4CDEF2E0B6C0959CBCDEAC96EF98D27506D3D87CA6258") { Scrivi "programma non uguale all'originale: annullato"; exit 1603 }
   Scrivi "Installo RustDesk $ver (prima: '$installata')"
   $inst = Start-Process -FilePath $setup -ArgumentList "--silent-install" -PassThru
   for ($i = 0; $i -lt 90; $i++) {
@@ -243,8 +340,16 @@ if ($togliUfficiale -and (-not $id -or (-not $nuovoId -and $id -ne $idVecchio)))
 }
 if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
   Scrivi "Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)"
-  try { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) } catch {}
-  for ($i = 0; $i -lt 30 -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
+  # lavoro 68: se RustDesk viene dal suo MSI (anche dal nostro ZIP per GPO e Intune), «--uninstall» apre una finestra di conferma:
+  # da SYSTEM non la vede nessuno e RustDesk resta. Il comando lo toglie in silenzio; l'MSI non puo' (due installazioni insieme): resta fermo
+  $msiRd = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object {
+    $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' -and $_.GetValue('WindowsInstaller') -eq 1 -and $_.GetValue('DisplayName') -eq 'RustDesk' } | ForEach-Object { $_.PSChildName })
+  try {
+    if ($msiRd.Count) {
+      
+    } else { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) }
+  } catch {}
+  for ($i = 0; $i -lt 30 -and -not ($msiRd.Count -and $true) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
   if (Get-Service -Name RustDesk -ErrorAction SilentlyContinue) { Scrivi "RustDesk non si e' disinstallato: resta fermo e disattivato" }
   Start-Service -Name $svcName -ErrorAction SilentlyContinue
 }
@@ -254,7 +359,7 @@ if ($codice) {
   # lo fa il comando della sede, in un blocco a parte (le sue variabili e i suoi return restano li'). Se la rete non c'e'
   # l'MSI resta installato: si rilancia l'MSI (riparazione) o il comando dalla console.
   Scrivi "Attivo l'accesso diretto dei tecnici"
-  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://localhost:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
+  try { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:8800/w/$codice"))) *>&1 | ForEach-Object { Scrivi "$_" } } catch { Scrivi "accesso diretto non riuscito: $($_.Exception.Message)" }
 }
 # Simone, 11 e 12/12/2026: un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu Start, al posto di quelli dei
 # programmi (cambia solo quello che si vede dove si clicca) e, per i clienti, «Fastmedia Hub».

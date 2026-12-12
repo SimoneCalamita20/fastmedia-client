@@ -5,12 +5,13 @@ on:
     inputs:
       casi:
         description: "Casi da provare (JSON)"
-        default: '["migrazione", "nuovo", "msi-migrazione", "msi-nuovo"]'
+        default: '["migrazione", "nuovo", "msi-migrazione", "msi-nuovo", "system-migrazione", "pwsh-nuovo", "aggiorna", "nuovo-id", "cartelle", "dopo-msi", "profili", "zip", "msi-sopra", "msi-rdmsi-migrazione", "id-diverso-migrazione", "system-id-diverso-migrazione", "msi-sopra-id-diverso", "lettura-id-diverso"]'
 permissions:
   contents: read
 jobs:
   prova:
     runs-on: windows-2022
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -29,5 +30,5 @@ jobs:
         shell: powershell
         env:
           CASO: ${{ matrix.caso }}
-          SHA_FM: 9e2bbe8a5b4833df36ebf0522eb5ebe3280b260634f549d1b8862b1b918a4a33
+          SHA_FM: d7f6ef02d95a89eea73019dba554eec74ce1785e24485d139ae029812184d771
         run: ./prove/comando.ps1

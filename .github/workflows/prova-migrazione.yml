@@ -6,11 +6,11 @@ on:
       release:
         description: "Release di FastmediaAssistenza da provare"
         required: true
-        default: "v1.5.3-fm2"
+        default: "v1.5.3-fm3"
       impronta:
         description: "SHA-256 di FastmediaAssistenza.exe di quella release"
         required: true
-        default: "9e2bbe8a5b4833df36ebf0522eb5ebe3280b260634f549d1b8862b1b918a4a33"
+        default: "d7f6ef02d95a89eea73019dba554eec74ce1785e24485d139ae029812184d771"
 permissions:
   contents: read
 jobs:
