@@ -58,9 +58,12 @@ Esito "installazione generica da amministratore: uscita 0 (byte da pubblicare)" 
 Esito "RustDesk installato" (Test-Path $rd)
 Write-Host "Proprieta' viste da amministratore/SYSTEM:"; Proprieta ("registri\{0:00}-admin.log" -f $giro)
 # la cartella di stato ora deve essere solo di SYSTEM/Administrators: nessun diritto a Users o all'utente normale
+$prop = (Get-Acl $stato).Owner
+Esito "ProgramData\Fastmedia appartiene a SYSTEM o Administrators" ($prop -match 'SYSTEM|Administrators') $prop
+Esito "il file piantato dall'utente prima dell'installazione non e' piu' nella cartella" ($primaPiantato -and -not (Test-Path "$stato\piantato.txt"))
 $acl = (Get-Acl $stato).Access | Where-Object { $_.IdentityReference -match 'Users|Everyone|Authenticated|normale' -and $_.AccessControlType -eq 'Allow' }
 Esito "ProgramData\Fastmedia blindata: nessun diritto a utenti normali" (-not $acl) (($acl | ForEach-Object { $_.IdentityReference }) -join ', ')
-Esito "il file piantato dall'utente non puo' piu' essere riscritto" ($primaPiantato -and ((Come-Normale "cmd.exe" "/c echo ancora > `"$stato\piantato.txt`"" 30) -ne 0))
+Esito "l'utente normale non puo' scrivere nella cartella" ($primaPiantato -and ((Come-Normale "cmd.exe" "/c echo ancora > `"$stato\piantato.txt`"" 30) -ne 0))
 
 # === 3) l'utente normale lancia il programma di SYSTEM con argomenti malformati: deve fermarsi (1603), senza toccare niente
 $chiavePrima = ChiaveRd
@@ -74,7 +77,8 @@ $malformati = @(
 $tuttiFermati = $true
 foreach ($m in $malformati) {
   $c = Come-Normale $exe $m[1] 60
-  if ($c -eq 0) { $tuttiFermati = $false; Write-Host "   NON fermato: $($m[0]) -> $c" } else { Write-Host "   fermato ($c): $($m[0])" }
+  if ($c -ne 1603) { $tuttiFermati = $false;   # 1603 = rifiutato dal programma; un avvio non riuscito o un timeout non valgono
+    Write-Host "   NON fermato: $($m[0]) -> $c" } else { Write-Host "   fermato ($c): $($m[0])" }
 }
 Esito "argomenti malformati: il programma si ferma sempre (nessuno va a buon fine)" $tuttiFermati
 Esito "RustDesk non toccato dagli argomenti malformati" ((ChiaveRd) -eq $chiavePrima)
@@ -88,7 +92,17 @@ $cRein = MsiNormale "/i $codice REINSTALL=ALL REINSTALLMODE=omus GENERICO=1" "re
 Copy-Item $rel "$lav\Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi" -Force
 $cSede = MsiNormale "/i `"$lav\Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi`"" "cambio sede da utente normale"
 Write-Host "Proprieta' viste in una riparazione chiesta dall'utente normale:"; Proprieta ("registri\{0:00}-normale.log" -f $giro)
-$nessunSystem = ($cRip -ne 0) -and ($cRein -ne 0) -and ($cSede -ne 0)
+# deve averle fermate la nostra azione FmSoloAdmin (non un errore qualsiasi), e FmInstalla non deve essere partita
+$nessunSystem = $true
+foreach ($k in ($giro - 2)..$giro) {
+  $testo = "$(Get-Content -Raw ("registri\{0:00}-normale.log" -f $k) -EA SilentlyContinue)"
+  $fermata = $testo -match 'Doing action: FmSoloAdmin'; $partita = $testo -match 'Doing action: FmInstalla'
+  Write-Host "   registro $k : FmSoloAdmin=$fermata FmInstalla=$partita"
+  if (-not $fermata -or $partita) { $nessunSystem = $false }
+}
+if (@($cRip, $cRein, $cSede | Where-Object { $_ -ne 1603 }).Count) { $nessunSystem = $false }
+$righeDopo = @(Get-Content $log -EA SilentlyContinue).Count
+Esito "il programma di SYSTEM non ha scritto niente durante i tentativi dell'utente" ($righeDopo -eq $righePrima) "$righePrima -> $righeDopo"
 Esito "riparazione, reinstallazione e cambio sede da utente normale: tutte fermate (niente come SYSTEM)" $nessunSystem "rip=$cRip rein=$cRein sede=$cSede"
 Esito "RustDesk resta collegato alla stessa sede dopo i tentativi dell'utente" ((ChiaveRd) -eq $chiavePrima) (ChiaveRd)
 # «raggiungibile davvero?»: lo diciamo dal codice di msiexec dell'utente normale (1625/1603 = Windows o l'MSI l'hanno fermato)

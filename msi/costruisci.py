@@ -106,6 +106,64 @@ def riga(tab, **campi):
     return (f"INSERT INTO `{tab}` (" + ", ".join(f"`{k}`" for k in campi) + ") VALUES (" + ", ".join(v(x) for x in campi.values()) + ")")
 
 
+def tabelle_ordinate(msi):
+    """Ferma la costruzione se una tabella non ha le righe in ordine di chiave (il numero della stringa nel pool).
+    msibuild puo' dare a una stringa nuova un numero rimasto libero e scrivere le righe fuori ordine: msiinfo e Wine non se
+    ne accorgono, Windows Installer si ferma in FileCost con l'errore 2211."""
+    import struct
+    import olefile
+    lettere = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._"
+
+    def nome(s):
+        o = ""
+        for c in map(ord, s):
+            if 0x3800 <= c < 0x4800:
+                o += lettere[(c - 0x3800) & 63] + lettere[(c - 0x3800) >> 6]
+            else:
+                o += lettere[c - 0x4800] if 0x4800 <= c < 0x4840 else "!" if c == 0x4840 else chr(c)
+        return o
+
+    ole = olefile.OleFileIO(msi)
+    dati = {nome(e[-1]): ole.openstream(e).read() for e in ole.listdir()}
+    ole.close()
+    pool, testo = dati["!_StringPool"], dati["!_StringData"]
+    assert not pool[3] & 0x80, "numeri delle stringhe a 3 byte: non previsto"
+    stringhe, pos, k, i = {}, 0, 4, 1
+    while k < len(pool):   # ogni voce: lunghezza, riferimenti
+        lung, rif = struct.unpack_from("<HH", pool, k)
+        if rif and not lung:   # stringa lunga: la lunghezza e' nella voce dopo
+            k += 4
+            lung = struct.unpack_from("<I", pool, k)[0]
+        stringhe[i] = testo[pos:pos + lung].decode("cp1252")
+        pos, k, i = pos + lung, k + 4, i + 1
+    assert pos == len(testo), "pool delle stringhe non letto bene"
+
+    def righe(d, largh):
+        n, o, col = len(d) // sum(largh), 0, []
+        assert n * sum(largh) == len(d), "tabella con una lunghezza non attesa"
+        for x in largh:
+            col.append(struct.unpack_from(f"<{n}{'H' if x == 2 else 'I'}", d, o))
+            o += x * n
+        return list(zip(*col))
+
+    colonne = {}
+    for tab, num, _, tipo in righe(dati["!_Columns"], [2] * 4):
+        colonne.setdefault(stringhe[tab], []).append((num & 0x7FFF, tipo & 0x7FFF))
+    viste = 0
+    for tab, col in colonne.items():
+        if "!" + tab not in dati or tab == "Upgrade":
+            continue   # tabella vuota; Upgrade la scrive cosi' wixl (noi non la tocchiamo) e Windows la accetta
+        tipi = [t for _, t in sorted(col)]
+        # testo e flussi 2 byte, interi 2 o 4
+        largh = [2 if t & 0x800 or t & 0xFF != 4 else 4 for t in tipi]
+        chiavi = [j for j, t in enumerate(tipi) if t & 0x2000]
+        val = [tuple(r[j] for j in chiavi) for r in righe(dati["!" + tab], largh)]
+        viste += 1
+        if not chiavi or any(a >= b for a, b in zip(val, val[1:])):
+            raise SystemExit(f"{os.path.basename(msi)}: righe fuori ordine nella tabella {tab}: {val}")
+    assert viste > 5, "tabelle non lette"
+
+
 def uguale_sempre(msi, pacchetto_id):
     """Date fisse nel riepilogo del pacchetto e nelle cartelle del contenitore OLE; identificativo del pacchetto fisso."""
     b = bytearray(open(msi, "rb").read())
@@ -167,7 +225,13 @@ def costruisci(programmi, installa, uscita):
             env = dict(os.environ, TZ="UTC", LC_ALL="C.UTF-8")
             subprocess.run(["wixl", "-a", "x64", "-o", "fm.msi", "fm.wxs"], cwd=t, env=env, check=True)
             msi = os.path.join(t, "fm.msi")
-            sql = [
+            sql = []
+            if not p.get("tecnici"):   # collegamento «Fastmedia Hub» nel menu Start: lo mette e lo toglie Windows Installer
+                # prima di tutto il resto: vedi tabelle_ordinate()
+                sql += [riga("IniFile", IniFile="Hub" + k, FileName="FMHUB.URL|Fastmedia Hub.url", DirProperty="ProgramMenuFolder",
+                             Section="InternetShortcut", Key=k, Value=v, Action=0, Component_="Icona")
+                        for k, v in (("URL", "https://hub.fastmedia.it/"), ("IconFile", "[#FIcona]"), ("IconIndex", "0"))]
+            sql += [
                 # Nessuna proprieta' di chi installa passa all'azione di SYSTEM: GENERICO non e' piu' qui (lo legge solo la
                 # condizione di FmGen), FMSEDE e FMCONSOLE nemmeno. Restano le WIX_* che mette l'installer stesso. Cosi' chi
                 # ripara o reinstalla senza essere amministratore non puo' scegliere ne' la sede ne' la console di SYSTEM.
@@ -186,14 +250,12 @@ def costruisci(programmi, installa, uscita):
                     riga("ActionText", Action="FmDisinstalla", Description="Tolgo il programma di assistenza"),
                     riga("Error", Error=1722, Message="Installazione fermata: il computer resta com era prima. Il motivo si legge in fondo al file "
                          "C:\\Windows\\Temp\\fastmedia-rustdesk.log. Per aiuto: Fastmedia, 071-2901106.")]
-            if not p.get("tecnici"):   # collegamento «Fastmedia Hub» nel menu Start: lo mette e lo toglie Windows Installer
-                sql += [riga("IniFile", IniFile="Hub" + k, FileName="FMHUB.URL|Fastmedia Hub.url", DirProperty="ProgramMenuFolder",
-                             Section="InternetShortcut", Key=k, Value=v, Action=0, Component_="Icona")
-                        for k, v in (("URL", "https://hub.fastmedia.it/"), ("IconFile", "[#FIcona]"), ("IconIndex", "0"))]
+            if not p.get("tecnici"):
                 sql += [riga("InstallExecuteSequence", Action="RemoveIniValues", Sequence=3100),
                         riga("InstallExecuteSequence", Action="WriteIniValues", Sequence=4100)]
             for q in sql:
                 subprocess.run(["msibuild", msi, "-q", q], check=True, env=env)
+            tabelle_ordinate(msi)
             uguale_sempre(msi, guid("pacchetto", nome_file, ver, contenuto))
             senza_console_di_prova(msi)   # anche l'MSI da pubblicare: niente --console / FMCONSOLE / console locale
             os.replace(msi, os.path.join(uscita, nome_file))

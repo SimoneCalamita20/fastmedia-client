@@ -21,5 +21,5 @@ cp "$T/exe/FastmediaInstalla.exe" "$U/FastmediaInstalla.exe"
 # pacchetti con wixl e msitools di Debian 13 (altre versioni potrebbero dare byte diversi)
 DEB=debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 $DOCKER run --rm -v "$QUI:/msi:ro" -v "$U:/u" -e FM_PROVE="${PROVE:-}" "$DEB" bash -c "apt-get update -qq && \
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends wixl msitools python3 >/dev/null 2>&1 && \
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends wixl msitools python3 python3-olefile >/dev/null 2>&1 && \
   python3 /msi/costruisci.py /u/programmi /u/FastmediaInstalla.exe /u && chown -R $(id -u):$(id -g) /u"

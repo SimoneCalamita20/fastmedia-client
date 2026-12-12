@@ -69,13 +69,24 @@ namespace Fastmedia
             return ds;
         }
 
-        /// <summary>Cartella usata da SYSTEM: niente collegamenti piantati da un utente, permessi solo a SYSTEM e Administrators.</summary>
+        /// <summary>Cartella usata da SYSTEM: permessi solo a SYSTEM e Administrators. In ProgramData un utente normale puo' creare
+        /// cartelle e file prima di noi, e chi ne e' proprietario puo' rimettersi i permessi: quello che non e' di SYSTEM o degli
+        /// amministratori si mette da parte con un altro nome, quindi i segni che leggiamo li abbiamo scritti noi.</summary>
         public static void BlindaCartella(string dir)
         {
             var di = new DirectoryInfo(dir);
             if (di.Exists && (di.Attributes & FileAttributes.ReparsePoint) != 0) { Directory.Delete(dir); di = new DirectoryInfo(dir); }
+            if (di.Exists && !ProprietarioFidato(di.GetAccessControl(AccessControlSections.Owner)))
+            {
+                var parte = dir + ".non-fidata-" + Guid.NewGuid().ToString("N");
+                Directory.Move(dir, parte); di = new DirectoryInfo(dir);   // se non ci riesce e' un errore: ci si ferma prima di installare
+                Scrivi("Cartella " + dir + " creata da un utente: messa da parte in " + parte);
+            }
             if (!di.Exists) { Directory.CreateDirectory(dir, PermessiSoloAdmin()); return; }
             di.SetAccessControl(PermessiSoloAdmin());  // SYSTEM puo' sempre riscrivere i permessi
+            foreach (var f in di.GetFiles())
+                if ((f.Attributes & FileAttributes.ReparsePoint) != 0 || !ProprietarioFidato(f.GetAccessControl(AccessControlSections.Owner)))
+                { Scrivi("Tolgo " + f.FullName + ": non l'ha scritto un amministratore"); f.Delete(); }
         }
 
         public static void Pausa(double secondi) { Thread.Sleep((int)(secondi * 1000)); }
