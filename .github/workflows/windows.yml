@@ -120,7 +120,8 @@ jobs:
           sed -i -e "s|VALUE \"InternalName\", \"rustdesk\" \"\\\\0\"|VALUE \"InternalName\", \"$n\" \"\\\\0\"|" ./flutter/windows/runner/Runner.rc
           sed -i -e "s|\"rustdesk.exe\"|\"$n.exe\"|" ./flutter/windows/runner/Runner.rc
           sed -i -e "s|\"RustDesk\"|\"$n\"|" ./flutter/windows/runner/Runner.rc
-          find ./src/lang -name "*.rs" -exec sed -i -e "s|RustDesk|$n|" {} \;
+          # i testi (src/lang) non si toccano: «RustDesk» diventa il nome nostro mentre il programma gira (src/lang.rs), e cambiandolo
+          # qui si rovinavano le chiavi, per esempio «Info su RustDesk» restava in inglese
 
       - name: Nome dell'azienda (chi distribuisce; il copyright di RustDesk resta)
         shell: bash
@@ -168,6 +169,10 @@ jobs:
           set -e
           python fm/.github/patches/allowCustom.py
           git apply fm/.github/patches/removeSetupServerTip.diff
+
+      - name: Collegamenti «Assistenza Fastmedia», impostazioni che restano dopo «Installa», nota sui sorgenti
+        shell: bash
+        run: python fm/.github/patches/fastmedia.py
 
       - name: Colori Fastmedia
         shell: bash

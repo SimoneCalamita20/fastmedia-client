@@ -24,6 +24,10 @@ Il programma **non è firmato**: Windows mostra «Windows ha protetto il PC» �
   passa da RustDesk a FastmediaAssistenza prende un ID nuovo, se non si copia la configurazione).
 - Server predefinito della sede Fastmedia; come in RustDesk, il nome del file
   (`FastmediaAssistenza-licensed-<config>.exe`) e `--config` scelgono un altro server.
+- Modifiche al codice in `.github/patches/fastmedia.py`: un solo collegamento «Assistenza Fastmedia» sul desktop e nel menu
+  Start; «Installa» tiene server e API del nome del file anche se il programma non si è ancora registrato su un server; in
+  Informazioni la nota «Basato su RustDesk, licenza AGPL-3.0» con l'indirizzo di questo repository.
+- Niente scritta «Alimentato da…» sopra il logo; dopo «Accedi» si apre la rubrica «Clienti Fastmedia» (si può cambiare).
 - `custom_.txt` (impostazioni del programma) letto senza firma, come in rdgen.
 - Nessun avviso «nuova versione» di RustDesk: gli aggiornamenti li distribuisce Fastmedia.
 - Colori, icona e logo Fastmedia; testo dell'installazione .msi nostro (`marchio/Licenza.rtf`).
