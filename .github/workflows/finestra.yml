@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [cliente-marchio, cliente-rustdesk, tecnici]
+        caso: [cliente-marchio, cliente-rustdesk, tecnici, tecnici-installa]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione

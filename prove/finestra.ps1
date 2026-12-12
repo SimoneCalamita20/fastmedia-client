@@ -61,6 +61,8 @@ function InstallaExe($da, $app) {
   for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $prog[$app]) -and "$((Get-Service $app -EA SilentlyContinue).Status)" -eq "Running") { break } }
   Start-Sleep 5; $f
 }
+function Servizio2($app) { "$(Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$app\config\$($app)2.toml" -EA SilentlyContinue)" }
+function Impostazioni($app, $quando) { Write-Host "impostazioni del servizio $quando`:"; (Servizio2 $app) -split "`n" | Where-Object { $_ -match '^(custom-rendezvous-server|api-server|key)' } | ForEach-Object { Write-Host "  $_" } }
 function Id($e) { for ($i = 0; $i -lt 20; $i++) { $x = ((& $e --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($x) { return $x }; Start-Sleep 2 }; "" }
 
 Modo "vecchia"; Remove-Item api-chiamate.txt -EA SilentlyContinue
@@ -96,7 +98,12 @@ switch -Regex ($env:CASO) {
   $k = "Registry::HKEY_CLASSES_ROOT\fastmediaassistenza\shell\open\command"
   Esito "schema fastmediaassistenza:// registrato" ((Test-Path $k) -and (Get-Item $k).GetValue("") -match 'FastmediaAssistenza\.exe')
   Esito "rustdesk:// NON registrato dal programma col marchio" (-not (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk"))
+  Impostazioni $app "dopo --silent-install"
+  # come fa l'MSI (e il comando «Altri modi» della pagina): --config da amministratore
+  & $prog[$app] --config (Config 'http://127.0.0.1:8800') | Out-Null; Start-Sleep 4; Impostazioni $app "dopo --config"
+  Esito "il servizio usa la console come server API" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'")
   Chiudi $app; Locale $app $false; Apri $app "tecnici-1-da-accedere"
+  Clic 606 466; Start-Sleep 5; Foto "tecnici-1b-finestra-di-accesso"
   # rubrica con un accesso valido (finto)
   Chiudi $app; Locale $app $true; $t = "$env:APPDATA\$app\config\$($app)_local.toml"
   [IO.File]::WriteAllText($t, [IO.File]::ReadAllText($t).Replace("accessofintodiprima", "tokenfintodiprova")); Apri $app "tecnici-2-rubrica"
@@ -108,6 +115,18 @@ switch -Regex ($env:CASO) {
   $id = Id $prog[$app]; InstallaExe "msi/programmi/rustdesk-1.5.3-x86_64.exe" "RustDesk" | Out-Null; $id2 = Id $prog.RustDesk
   Write-Host "due programmi insieme: stesso ID = $($id -eq $id2); servizi: $((Get-Service RustDesk, FastmediaAssistenza -EA SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Status)" }) -join ', ')"
   Esito "installato anche RustDesk: i due schemi ci sono tutti e due" ((Test-Path $k) -and (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk\shell\open\command"))
+}
+"^tecnici-installa$" {
+  # la strada di chi scarica il file .exe dalla pagina: lo apre e preme «Installa»
+  $app = "FastmediaAssistenza"; Modo "console"; Locale $app $false
+  $f = "$env:TEMP\FastmediaAssistenza-licensed-$(Config 'http://127.0.0.1:8800').exe"; Copy-Item msi/programmi/FastmediaAssistenza.exe $f -Force
+  $prog.porta = $f
+  Start-Process $f; for ($i = 0; $i -lt 40 -and -not (Finestra $app); $i++) { Start-Sleep 1 }
+  Start-Sleep 5; [W]::MoveWindow((Finestra $app).MainWindowHandle, 10, 10, 980, 680, $true) | Out-Null; Start-Sleep 12; Foto "installa-1-file-aperto"
+  Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
+  Clic 118 470; Start-Sleep 12; Foto "installa-2-dopo-installa"
+  Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
+  Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
 }
 default { throw "caso sconosciuto" }
 }
