@@ -145,8 +145,9 @@ def costruisci(programmi, installa, uscita):
             subprocess.run(["wixl", "-a", "x64", "-o", "fm.msi", "fm.wxs"], cwd=t, env=env, check=True)
             msi = os.path.join(t, "fm.msi")
             sql = [
-                # proprieta' accettate anche quando chi installa non e' amministratore e conferma con UAC
-                "UPDATE `Property` SET `Value` = 'FMSEDE;FMCONSOLE;GENERICO;WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;"
+                # proprieta' accettate anche da chi non e' amministratore: solo GENERICO (winget). FMSEDE e FMCONSOLE no: chi fa
+                # riparare il programma senza essere amministratore non deve poter scegliere la sede o la console di SYSTEM
+                "UPDATE `Property` SET `Value` = 'GENERICO;WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;"
                 "WIX_UPGRADE_DETECTED' WHERE `Property` = 'SecureCustomProperties'",
                 # la versione di prima si toglie dentro la transazione: se quella nuova si ferma, Windows la rimette
                 "UPDATE `InstallExecuteSequence` SET `Sequence` = 1501 WHERE `Action` = 'RemoveExistingProducts'"]

@@ -12,16 +12,16 @@ InstallerSwitches:
   Custom: GENERICO=1
 UpgradeBehavior: install
 ElevationRequirement: elevatesSelf
-ProductCode: '{B459FE44-38A7-52F3-8E8A-09A2018F79CF}'
+ProductCode: '{3239E75B-7F09-5D74-A8CD-C5910681A8EF}'
 AppsAndFeaturesEntries:
 - DisplayName: Fastmedia Assistenza Remota
   Publisher: Fastmedia srl
   DisplayVersion: 3.0.1
-  ProductCode: '{B459FE44-38A7-52F3-8E8A-09A2018F79CF}'
+  ProductCode: '{3239E75B-7F09-5D74-A8CD-C5910681A8EF}'
   UpgradeCode: '{6B2F2C1E-6E0A-4C5B-9D1A-2F3E4A5B6C7D}'
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.1/Fastmedia-Assistenza.msi
-  InstallerSha256: 6AEBE1ACF7FBE6E896C57763271DDA6A616F216A99FCB0A535EC55719BE983B3
+  InstallerSha256: 7B1B2E1D5DD3BF5A919E87BA8FC5A1D38C68EEBDA5631EAAF7DBFB9D398AE292
 ManifestType: installer
 ManifestVersion: 1.9.0

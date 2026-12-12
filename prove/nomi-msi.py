@@ -5,11 +5,17 @@ import base64, hashlib, sys
 def testo(host, chiave, api="", codice="", interna=False):
     segni, corpo = 1 | (16 if interna else 0), b""
     s = lambda t: bytes([len(t)]) + t.encode("ascii")  # noqa: E731
-    k = base64.b64decode(chiave); segni |= 32; corpo += k + s(host)
+    def grezzi(t, n, alfabeto):
+        try: b = base64.b64decode(t, altchars=alfabeto, validate=True)
+        except ValueError: return None
+        return b if len(b) == n and base64.b64encode(b, altchars=alfabeto).decode() == t else None
+    k, c = grezzi(chiave, 32, b"+/"), grezzi(codice, 18, b"-_") if codice else None
+    if k: segni |= 32
+    corpo += (k or s(chiave)) + s(host)
     if api == "https://" + host: segni |= 128
     else: corpo += s(api)
-    if codice: segni |= 64; corpo += base64.urlsafe_b64decode(codice)
-    else: corpo += s("")
+    if c: segni |= 64
+    corpo += c or s(codice)
     b = bytes([segni]) + corpo
     return base64.urlsafe_b64encode(b + hashlib.sha256(b).digest()[:4]).decode().rstrip("=")
 
@@ -25,10 +31,23 @@ def config(host, chiave, api):
     return base64.b64encode(j.encode()).decode().translate(str.maketrans("+/", "-_"))[::-1]
 
 
+def forme():
+    """Tutte le forme che la console puo' scrivere: (host, chiave, api, codice, interna)."""
+    h, k, c = "sede-a.prova.invalid", chiave("a"), codice("a")
+    return [(h, k, "https://" + h, c, True), (h, k, "https://" + h, "", False),
+            (h, k, "https://console.prova.invalid", "", True),        # MSI dei tecnici: l'API e' la console
+            (h, k, "", c, False), ("192.0.2.10", k, "http://192.0.2.10:21114", c, False),   # sede senza API; sede in modo IP
+            (h, k, "https://" + h + ":8443", c, True), (h, k, "https://" + h, "codice_di-16-car", False),
+            (h, k, "https://" + h, "x" * 43, True), (h, "chiave_non-standard/+12345", "https://" + h, c, False)]
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["forme"]:
+        for f in forme(): print(testo(*f) + " " + "|".join((f[0], f[2], f[1], f[3], str(f[4]), config(f[0], f[1], f[2]))))
+        raise SystemExit
     h = lambda n: f"sede-{n}.prova.invalid"  # noqa: E731
     print("interna=" + testo(h("a"), chiave("a"), "https://" + h("a"), codice("a"), True))
     print("dedicata=" + testo(h("b"), chiave("b"), "https://" + h("b"), codice("b")))
     print("configA=" + config(h("a"), chiave("a"), "https://" + h("a")))
-    print("solo=" + testo(h("a"), chiave("a"), "https://" + h("a"), "", True))
+    print("solo=" + testo(h("a"), chiave("a"), "https://console.prova.invalid", "", True))   # tecnici: l'API e' la console
     print("chiaveA=" + chiave("a")); print("chiaveB=" + chiave("b")); print("chiaveX=" + chiave("x")); print("codiceA=" + codice("a"))

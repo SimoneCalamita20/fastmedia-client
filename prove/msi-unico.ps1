@@ -98,6 +98,12 @@ switch ($env:CASO) {
     $p = Start-Process $exe "leggi-nome --msi `"C:\x\$x`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
     Esito "nome: $($x.Replace($n.interna, '...'))" ($p.ExitCode -eq 0 -and (Get-Content -Raw "$env:TEMP\nome.txt") -like "sede-a.prova.invalid|https://sede-a.prova.invalid|$($n.chiaveA)|$($n.codiceA)|True|$($n.configA)")
   }
+  $forme = @(python prove/nomi-msi.py forme); Esito "forme da provare" ($forme.Count -eq 9) $forme.Count
+  foreach ($r in $forme) {
+    $testo, $atteso = $r -split ' ', 2
+    $p = Start-Process $exe "leggi-nome --msi `"C:\x\Fastmedia-Assistenza-S-licensed-$testo (1).msi`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
+    $letto = Get-Content -Raw "$env:TEMP\nome.txt"; Esito "forma: $(($atteso -split '\|')[0,1,3,4] -join ' ')" ($p.ExitCode -eq 0 -and $letto -ceq $atteso) "$letto / $atteso"
+  }
   $f = File-Msi "Fastmedia-Assistenza.msi" "qualsiasi.msi"
   Esito "winget (GENERICO=1): programma senza sede, niente console" ((Msi "/i `"$f`" GENERICO=1") -eq 0 -and (Servizio RustDesk) -eq "Running" -and -not (Chiave RustDesk) -and -not (Test-Path ricevuti.jsonl))
   Esito "poi la sede dalla riga di msiexec (Intune): FMSEDE" ((Msi "/i `"$f`" FMSEDE=$($n.interna)") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 1)

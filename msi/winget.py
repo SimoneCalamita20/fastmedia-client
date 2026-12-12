@@ -2,7 +2,7 @@
 """Scrive il manifesto winget (Fastmedia.Assistenza) per i pacchetti appena costruiti.
 Uso: winget.py CARTELLA_USCITA   (quella di costruisci.sh; serve msiinfo)
 Il pacchetto di winget e' lo stesso file di tutti, senza sede: GENERICO=1 installa solo il programma. La sede arriva dopo
-(comando dell'accesso diretto, MSI della pagina download) o subito con: winget install Fastmedia.Assistenza --custom "FMSEDE=<testo della console>".
+(comando dell'accesso diretto, MSI della pagina download) o subito, da un terminale di amministratore: winget install Fastmedia.Assistenza --custom "FMSEDE=<testo della console>".
 La richiesta a microsoft/winget-pkgs la manda una persona, dopo la release."""
 import hashlib
 import json
