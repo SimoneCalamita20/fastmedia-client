@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [msi-unico]
-    paths: ["msi/**", "prove/msi-unico.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", ".github/workflows/msi.yml"]
+    paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", ".github/workflows/msi.yml"]
 permissions:
   contents: read
 jobs:
@@ -13,18 +13,26 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - name: Due costruzioni, stessa impronta
+      - name: Build di prova (per le prove) e release riproducibile senza la console di prova
         run: |
-          msi/costruisci.sh "$PWD/uscita"
-          cp uscita/SHA256SUMS.txt prima.txt; sleep 61
-          msi/costruisci.sh "$PWD/uscita"
-          diff prima.txt uscita/SHA256SUMS.txt && echo "stessi byte nelle due costruzioni"
-          cat uscita/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          # build di PROVA: ha la console finta su 127.0.0.1, serve solo alle prove su Windows (artefatto «msi»)
+          msi/costruisci.sh --prove "$PWD/uscita"
           sudo apt-get update -qq && sudo apt-get install -y -qq wixl >/dev/null && (cd prove && wixl -a x64 -o ../uscita/vecchio.msi vecchio.wxs)
+          # build da PUBBLICARE: costruisci.py si ferma se trova dentro la console di prova; e deve dare sempre gli stessi byte
+          msi/costruisci.sh "$PWD/rilascio"
+          cp rilascio/SHA256SUMS.txt prima.txt; sleep 61
+          msi/costruisci.sh "$PWD/rilascio"
+          diff prima.txt rilascio/SHA256SUMS.txt && echo "stessi byte nelle due costruzioni (release)"
+          { echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: msi
           path: uscita
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: msi-release
+          path: rilascio
           retention-days: 30
   prova:
     needs: costruisci
@@ -33,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, system]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, system, sicurezza]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
@@ -47,11 +55,17 @@ jobs:
         with:
           name: msi
           path: msi
+      - name: Scarica anche i byte da pubblicare (li prova il caso «sicurezza»)
+        if: matrix.caso == 'sicurezza'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: msi-release
+          path: msi-release
       - name: Prova
         shell: powershell
         env:
           CASO: ${{ matrix.caso }}
-        run: ./prove/msi-unico.ps1
+        run: if ($env:CASO -eq 'sicurezza') { ./prove/sicurezza.ps1 } else { ./prove/msi-unico.ps1 }
       - name: Registri di Windows Installer (solo dati finti)
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
