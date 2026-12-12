@@ -5,12 +5,32 @@
 # CASO=msi-sopra: RustDesk messo dal suo MSI ufficiale, poi l'MSI unico col marchio gia' pubblicato (3.0.3), solo programma.
 # CASO=msi-rdmsi-migrazione: come msi-migrazione, ma RustDesk era stato messo dal suo MSI: deve restare fermo e disattivato.
 # CASO=aggiorna: dalla fm2 alla fm3 sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
+# CASO=...id-diverso-migrazione e msi-sopra-id-diverso: RustDesk ha un ID che non e' quello calcolato dalla scheda di rete (capita sui PC veri).
 # Delle cartelle si guarda solo di chi sono e con quali permessi: nessun attacco.
 # CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
 $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 $errori = @(); . ./prove/collegamenti.ps1
 function Esito($nome, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $nome" } else { Write-Host "FALLISCE $nome  [$extra]"; $script:errori += $nome } }
 function Leggi-Id($exe) { for ($i = 0; $i -lt 20; $i++) { $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($id) { return $id }; Start-Sleep 2 }; return "" }
+function Id-Diverso($vecchio) {
+  # come «nuovo ID» del comando: si scrive nella configurazione del servizio, a servizio fermo; poi si aspetta che sia stabile
+  $n = "$(Get-Random -Minimum 600000000 -Maximum 999999999)"
+  Stop-Service RustDesk -Force; Get-Process rustdesk -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue; Start-Sleep 2
+  $f = "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config\RustDesk.toml"
+  $righe = @(Get-Content $f | Where-Object { $_ -notmatch '^\s*(id|enc_id)\s*=' }); [IO.File]::WriteAllLines($f, [string[]](@("id = '$n'") + $righe))
+  Start-Service RustDesk; Start-Sleep 15; $a = Leggi-Id $rdExe; Start-Sleep 10; $b = Leggi-Id $rdExe
+  Esito "RustDesk con un ID diverso da quello della scheda di rete ($vecchio -> $b)" ($a -eq $n -and $b -eq $n) "$n, $a, $b"
+  return $b
+}
+function Dopo-Ritorno($vecchio) {
+  # il passaggio si e' fermato: RustDesk deve essere tornato com'era, e la console non deve aver ricevuto niente
+  Write-Host "----- passaggio non riuscito: com'e' rimasto RustDesk -----"; Start-Sleep 20
+  $s = Get-Service RustDesk -EA SilentlyContinue
+  Esito "ritorno: RustDesk attivo e automatico" ((Test-Path $rdExe) -and "$($s.Status)/$($s.StartType)" -eq "Running/Automatic") "$($s.Status)/$($s.StartType)"
+  Esito "ritorno: RustDesk ha l'ID di prima" ((Leggi-Id $rdExe) -eq $vecchio) "$vecchio -> $(Leggi-Id $rdExe)"
+  Esito "ritorno: niente registrato in console" (-not @(Ricevuti).Count)
+  Esito "ritorno: il servizio di FastmediaAssistenza non c'e' piu'" (-not (Get-Service FastmediaAssistenza -EA SilentlyContinue))
+}
 function Ricevuti { @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -like '*/registra' }) }
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"; $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
 Remove-Item ricevuti.jsonl -ErrorAction SilentlyContinue
@@ -93,6 +113,7 @@ if ($env:CASO -like "*migrazione" -or $env:CASO -eq "profili") {
   for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $rdExe) -and (Get-Service RustDesk -ErrorAction SilentlyContinue) -and -not @(Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count) { break } }
   $idVecchio = Leggi-Id $rdExe
   Esito "RustDesk ufficiale installato (ID $idVecchio)" ($idVecchio.Length -ge 8)
+  if ($env:CASO -like "*id-diverso*") { $idVecchio = Id-Diverso $idVecchio | Select-Object -Last 1 }
   # profilo di un altro utente: chi installa (amministratore o SYSTEM) non deve scriverci niente
   $altro = "$env:SystemDrive\Users\finto\AppData\Roaming"; New-Item -ItemType Directory -Force "$altro\RustDesk\config" | Out-Null
   Set-Content "$altro\RustDesk\config\RustDesk_prova.toml" "prova = 'x'"
@@ -122,7 +143,7 @@ if ($env:CASO -eq "dopo-msi") {
   $p = Start-Process msiexec.exe -ArgumentList "/i `"$m`" GENERICO=1 /qn" -PassThru -Wait
   $idVecchio = Leggi-Id $rdExe; Esito "MSI unico installato, con RustDesk" ($p.ExitCode -eq 0 -and $idVecchio.Length -ge 8) $p.ExitCode
 }
-if ($env:CASO -eq "msi-sopra") {
+if ($env:CASO -like "msi-sopra*") {
   $m1 = "$env:TEMP\rustdesk-1.5.3-x86_64.msi"; # nome con una sede inventata, senza codice dell'accesso diretto: il pacchetto non parla con la console
   $testo = python -c "import sys; sys.path.insert(0, 'prove'); import importlib; m = importlib.import_module('nomi-msi'); h = 'sede-a.prova.invalid'; print(m.testo(h, m.chiave('a'), 'https://' + h, '', True))"
   $m2 = "$env:TEMP\Fastmedia-Assistenza-sede-licensed-$testo.msi"
@@ -131,6 +152,7 @@ if ($env:CASO -eq "msi-sopra") {
   Esito "MSI col marchio pubblicato: impronta giusta" ((Impronta $m2) -eq "458b2e802f773e16025a22be488ffd23025c337f9382fd217b76b84da05e4cc2")
   Start-Process msiexec.exe -ArgumentList "/i `"$m1`" /qn /norestart" -Wait; $idVecchio = Leggi-Id $rdExe
   Esito "RustDesk messo dal suo MSI" ($idVecchio.Length -ge 8) $idVecchio
+  if ($env:CASO -like "*id-diverso*") { $idVecchio = Id-Diverso $idVecchio | Select-Object -Last 1 }
   $t0 = Get-Date; $p = Start-Process msiexec.exe -ArgumentList "/i `"$m2`" /qn" -PassThru -Wait
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" | ForEach-Object { Write-Host "  | $_" }
   $sv = Get-Service RustDesk -EA SilentlyContinue
@@ -185,6 +207,11 @@ if ($env:CASO -like "msi-*") {
     $reg = Get-Content "$env:windir\Temp\fastmedia-rustdesk.log"; $reg | ForEach-Object { Write-Host "  | $_" }
     Esito "registro: scritto l'ID del PC" (($reg -join ' ') -match 'ID di questo computer: \d{8,}')
   } else { Comando "prove/comando-acceso.ps1" $(if ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id", "zip") { "system" } elseif ($env:CASO -like "pwsh-*") { "pwsh" } else { "qui" }) }
+}
+if ($env:CASO -like "*migrazione" -and -not @(Ricevuti).Count) {
+  Dopo-Ritorno $idVecchio
+  Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
+  Write-Host "ERRORI: il passaggio si e' fermato; $($errori -join '; ')"; exit 1
 }
 Esito "FastmediaAssistenza installato e servizio attivo" ((Test-Path $fmExe) -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue).Status -eq "Running")
 if ($env:CASO -like "*rdmsi*") { $sv = Get-Service RustDesk -EA SilentlyContinue; Esito "RustDesk messo dal suo MSI: resta, ma fermo e disattivato" ("$($sv.Status)/$($sv.StartType)" -eq "Stopped/Disabled") "$($sv.Status)/$($sv.StartType)" }
