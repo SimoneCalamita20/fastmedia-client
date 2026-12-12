@@ -17,6 +17,14 @@ jobs:
   prova:
     runs-on: windows-2022
     steps:
+      # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Migrazione
         shell: pwsh
