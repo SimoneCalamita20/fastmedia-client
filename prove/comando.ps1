@@ -37,7 +37,10 @@ $osserva = Start-Job -ArgumentList "$PWD\osserva.txt" { param($f); $visti = @{}
   # gli script dell'installazione durano un attimo: si segna ogni .bat e .vbs appena compare, invece di cercarli fra i processi
   $g = foreach ($d in "$env:windir\Temp", $env:ProgramData) {
     $w = New-Object IO.FileSystemWatcher($d, "*.*"); $w.IncludeSubdirectories = $true; $w.InternalBufferSize = 65536
-    Register-ObjectEvent $w Created -MessageData $f -Action { if ($EventArgs.FullPath -match '\.(bat|vbs|cmd)$') { Add-Content $Event.MessageData "SCRIPT|$($EventArgs.FullPath)" } } | Out-Null
+    Register-ObjectEvent $w Created -MessageData $f -Action { if ($EventArgs.FullPath -match '\.(bat|vbs|cmd)$') {
+      $d = Split-Path $EventArgs.FullPath; $a = Get-Acl -LiteralPath $d
+      $n = @($a.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -notmatch 'SYSTEM|Administrators|OWNER RIGHTS' } | ForEach-Object { "$($_.IdentityReference)" })
+      Add-Content $Event.MessageData "SCRIPT|$($EventArgs.FullPath)|$($a.Owner)|$(if ($a.AreAccessRulesProtected) { 'chiusa' })|$($n -join ',')" } } | Out-Null
     $w.EnableRaisingEvents = $true; $w }
   Add-Content $f "PRONTO"
   while ($true) {
@@ -58,7 +61,10 @@ function Controlla-Cartelle($system) {
   Osservati "PROGRAMMA" | ForEach-Object { Write-Host "  visto: $_" }; Osservati "SCRIPT" | ForEach-Object { Write-Host "  visto: $_" }
   $pr = @(Osservati "PROGRAMMA")
   Esito "il programma scaricato parte da una cartella di SYSTEM o Administrators, chiusa agli altri" ($pr.Count -ge 1 -and -not @($pr | Where-Object { $_ -notmatch '\|[^|]*(SYSTEM|Administrators)\|$' }).Count) ($pr -join ' ; ')
-  if ($system) { Esito "da SYSTEM nessuno script di installazione parte da C:\Windows\Temp" (@(Osservati "SCRIPT" | Where-Object { $_ -match 'rustdesk|fastmediaassistenza' }).Count -ge 1 -and -not @(Osservati "SCRIPT" | Where-Object { $_ -match '\\Windows\\Temp\\' }).Count) ((Osservati "SCRIPT") -join ' ; ')
+  # RustDesk 1.5.3 si fa da solo una cartella a caso in C:\Windows\Temp, chiusa: qui si guarda che lo sia davvero
+  $sc = @(Osservati "SCRIPT" | Where-Object { $_ -match 'rustdesk-install' })
+  Esito "gli script di installazione partono da cartelle chiuse agli altri utenti" ($sc.Count -ge 1 -and -not @($sc | Where-Object { $_ -notmatch '\|[^|]+\|chiusa\|$' }).Count) ($sc -join ' ; ')
+  if ($system) {
     Esito "cartella temporanea di SYSTEM: chiusa agli altri utenti" ((Test-Path "$stato\temp") -and (Chiusa "$stato\temp")) }
   Esito "ProgramData\Fastmedia: chiusa agli altri utenti" ((Test-Path $stato) -and (Chiusa $stato)) ((Normali $stato) -join ', ')
   Esito "nessuna cartella di lavoro rimasta" (-not @(Get-ChildItem $stato -Directory -Filter 'lavoro-*' -EA SilentlyContinue).Count)

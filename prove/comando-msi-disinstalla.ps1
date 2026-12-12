@@ -64,7 +64,8 @@ try {
     if (Fm-Fidato $d.FullName) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }   # avanzi di un giro interrotto
   }
   if ($fmSystem) {
-    # RustDesk scrive in TEMP gli script della sua installazione e poi li lancia: da SYSTEM TEMP e' C:\Windows\Temp, dove scrivono tutti
+    # precauzione, come l'MSI unico: da SYSTEM TEMP e' C:\Windows\Temp, dove scrivono tutti. RustDesk 1.5.3 per gli script
+    # dell'installazione si fa gia' una cartella chiusa; TEMP serve al resto e alle versioni piu' vecchie
     $fmT = Join-Path $fmStato "temp"; Fm-Blinda $fmT; $env:TEMP = $fmT; $env:TMP = $fmT
   }
 } catch {
