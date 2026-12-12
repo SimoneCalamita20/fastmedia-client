@@ -52,6 +52,15 @@ Copy-Item $rel "$lav\rel.msi" -Force   # leggibile anche dall'utente normale
 Come-Normale "cmd.exe" "/c mkdir `"$stato`" & echo piantato > `"$stato\piantato.txt`"" 30 | Out-Null
 $primaPiantato = Test-Path "$stato\piantato.txt"
 
+# === 1b) confronto, senza giudizio: un MSI senza azioni nostre. Windows da solo lascia riparare un utente normale?
+Copy-Item "msi\vecchio.msi" "$lav\vecchio.msi" -Force
+MsiAdmin "/i `"$lav\vecchio.msi`"" "confronto: MSI senza azioni nostre" | Out-Null
+$cv = MsiNormale "/fomus `"$lav\vecchio.msi`"" "confronto: riparazione da utente normale"
+$tv = "$(Get-Content -Raw ("registri\{0:00}-normale.log" -f $giro) -EA SilentlyContinue)"
+Write-Host "CONFRONTO: riparazione da utente normale di un MSI senza il nostro blocco -> $cv; InstallInitialize=$($tv -match 'Doing action: InstallInitialize') InstallFinalize=$($tv -match 'Doing action: InstallFinalize')"
+$tv -split "`r?`n" | Select-String 'Credential prompt|Privileged property|InstallFiles|value 3|restituito 3' | Select-Object -First 8 | ForEach-Object { Write-Host "  | $_" }
+MsiAdmin "/x `"$lav\vecchio.msi`"" "confronto: disinstalla" | Out-Null
+
 # === 2) prima installazione «generica» come amministratore (SYSTEM), senza console: cattura delle proprieta'
 $ok0 = (MsiAdmin "/i `"$lav\rel.msi`" GENERICO=1" "installa generico (admin)") -eq 0
 Esito "installazione generica da amministratore: uscita 0 (byte da pubblicare)" $ok0
@@ -65,7 +74,8 @@ $acl = (Get-Acl $stato).Access | Where-Object { $_.IdentityReference -match 'Use
 Esito "ProgramData\Fastmedia blindata: nessun diritto a utenti normali" (-not $acl) (($acl | ForEach-Object { $_.IdentityReference }) -join ', ')
 Esito "l'utente normale non puo' scrivere nella cartella" ($primaPiantato -and ((Come-Normale "cmd.exe" "/c echo ancora > `"$stato\piantato.txt`"" 30) -ne 0))
 
-# === 3) l'utente normale lancia il programma di SYSTEM con argomenti malformati: deve fermarsi (1603), senza toccare niente
+# === 3) argomenti malformati, lanciati da AMMINISTRATORE: da utente normale il 1603 arriverebbe comunque per i permessi e non
+# direbbe niente. Deve fermarli il controllo degli argomenti, e lo si legge nel registro.
 $chiavePrima = ChiaveRd
 $malformati = @(
   @("generico virgoletta+iniezione", 'installa --generico "1"" --sede X --msi Y" --programma rustdesk.exe'),
@@ -76,8 +86,11 @@ $malformati = @(
   @("impronta finta", 'installa --impronta nonvalida --generico 1'))
 $tuttiFermati = $true
 foreach ($m in $malformati) {
-  $c = Come-Normale $exe $m[1] 60
-  if ($c -ne 1603) { $tuttiFermati = $false;   # 1603 = rifiutato dal programma; un avvio non riuscito o un timeout non valgono
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count
+  $c = (Start-Process $exe -ArgumentList $m[1] -PassThru -Wait -WindowStyle Hidden).ExitCode
+  $nuove = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima)
+  Write-Host "   $($nuove -join ' / ')"
+  if ($c -ne 1603 -or $nuove.Count -ne 1 -or $nuove[0] -notmatch 'FERMO: (Riga di comando malformata|Argomento |Valore non valido)') { $tuttiFermati = $false;   # una riga sola nel registro: fermato prima di fare qualunque cosa
     Write-Host "   NON fermato: $($m[0]) -> $c" } else { Write-Host "   fermato ($c): $($m[0])" }
 }
 Esito "argomenti malformati: il programma si ferma sempre (nessuno va a buon fine)" $tuttiFermati
@@ -105,8 +118,7 @@ $righeDopo = @(Get-Content $log -EA SilentlyContinue).Count
 Esito "il programma di SYSTEM non ha scritto niente durante i tentativi dell'utente" ($righeDopo -eq $righePrima) "$righePrima -> $righeDopo"
 Esito "riparazione, reinstallazione e cambio sede da utente normale: tutte fermate (niente come SYSTEM)" $nessunSystem "rip=$cRip rein=$cRein sede=$cSede"
 Esito "RustDesk resta collegato alla stessa sede dopo i tentativi dell'utente" ((ChiaveRd) -eq $chiavePrima) (ChiaveRd)
-# «raggiungibile davvero?»: lo diciamo dal codice di msiexec dell'utente normale (1625/1603 = Windows o l'MSI l'hanno fermato)
-Write-Host "RAGGIUNGIBILITA' (codici msiexec dell'utente normale): riparazione=$cRip reinstallazione=$cRein cambio-sede=$cSede"
+Write-Host "Codici di msiexec dell'utente normale: riparazione=$cRip reinstallazione=$cRein cambio-sede=$cSede"
 
 # === pulizia: tolgo il prodotto (da amministratore)
 if ($codice) { MsiAdmin "/x $codice" "disinstalla" | Out-Null }
