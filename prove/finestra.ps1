@@ -68,6 +68,13 @@ function InstallaExe($da, $app) {
 }
 function Servizio2($app) { "$(Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$app\config\$($app)2.toml" -EA SilentlyContinue)" }
 function Impostazioni($app, $quando) { Write-Host "impostazioni del servizio $quando`:"; (Servizio2 $app) -split "`n" | Where-Object { $_ -match '^(custom-rendezvous-server|api-server|key)' } | ForEach-Object { Write-Host "  $_" } }
+function Diagnosi($app, $quando) {
+  # solo si'/no e righe del registro sull'importazione: mai i valori
+  $t = "$(Get-Content -Raw "$env:APPDATA\$app\config\$app.toml" -EA SilentlyContinue)"; $t2 = "$(Get-Content -Raw "$env:APPDATA\$app\config\$($app)2.toml" -EA SilentlyContinue)"
+  Write-Host "diagnosi $quando`: file dell'utente=$([bool]$t) id=$($t -match "(?m)^enc_id\s*=\s*'[^']+") coppia di chiavi=$($t -match '(?s)key_pair\s*=\s*\[\s*\[\s*\d') server nel file dell'utente=$($t2 -match 'sede-a\.prova\.invalid')"
+  Get-ChildItem "$env:APPDATA\$app\log", "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$app\log", "$env:windir\System32\config\systemprofile\AppData\Roaming\$app\log" -Recurse -File -EA SilentlyContinue |
+    Select-String -Pattern 'import config|Empty source config|config2? written|Generated new keypair' | ForEach-Object { Write-Host "diagnosi registro $($_.Path.Replace($env:APPDATA,'utente').Replace($env:windir,'windows')): $(($_.Line -replace 'for id:.*','') )" }
+}
 function Id($e) { for ($i = 0; $i -lt 20; $i++) { $x = ((& $e --get-id | Out-String).Trim()) -replace '[^0-9]', ''; if ($x) { return $x }; Start-Sleep 2 }; "" }
 
 Modo "vecchia"; Remove-Item api-chiamate.txt -EA SilentlyContinue
@@ -147,6 +154,7 @@ switch -Regex ($env:CASO) {
   Start-Sleep 12; Posto $app; Foto "installa-1-file-aperto"
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
   Clic 118 640; Start-Sleep 8; Posto $app "$app - Install"; Foto "installa-2-pagina-installa"
+  Diagnosi $app "prima di installare"
   # «Accetta e installa» sta sempre li' (misurato nella foto del giro 48987550836: 478,437 dall'angolo della finestra)
   $h = [W]::FindWindow([NullString]::Value, "$app - Install"); $q = New-Object W+R; [W]::GetWindowRect($h, [ref]$q) | Out-Null
   if ($q.Ri - $q.L -ge 900) { Clic ($q.Ri - 8 - 324) ($q.T + 427) } else { Clic 580 491 }
@@ -154,6 +162,7 @@ switch -Regex ($env:CASO) {
   Start-Sleep 25; Posto $app; Foto "installa-3-installato"
   Esito "premuto «Accetta e installa»: programma installato e servizio acceso" ((Test-Path $prog[$app]) -and "$((Get-Service $app -EA SilentlyContinue).Status)" -eq "Running")
   Impostazioni $app "dopo «Accetta e installa»"
+  Diagnosi $app "dopo"
   Esito "le impostazioni del nome del file restano dopo l'installazione" ((Servizio2 $app) -match "api-server = 'http://127.0.0.1:8800'" -and (Servizio2 $app) -match "sede-a.prova.invalid")
   Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Write-Host "  finestra: $($_.Name) $($_.MainWindowTitle)" }
   Chiamate | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
