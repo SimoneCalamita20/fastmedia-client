@@ -57,6 +57,14 @@ function Fm-Lavoro {
 }
 function Fm-Fine {
   if ($work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+  # su certi PC i file scritti da un amministratore risultano suoi e non di «Administrators»: si sistemano, se no al prossimo giro
+  # Fm-Blinda li toglierebbe (sono i segni di cosa e' installato). La cartella e' chiusa: dentro ci sono solo file nostri
+  if (Fm-Fidato $fmStato) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $fmStato -File -Force -ErrorAction SilentlyContinue)) {
+      if ((Fm-Collegamento $f.FullName) -or (Fm-Fidato $f.FullName)) { continue }
+      try { $s = New-Object Security.AccessControl.FileSecurity; $s.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))); Fm-Applica (New-Object IO.FileInfo($f.FullName)) $s } catch {}
+    }
+  }
   if ($fmSystem) { $env:TEMP = $fmTemp0; $env:TMP = $fmTmp0 }
 }
 # lavoro 68: in C:\Windows\Temp scrivono anche gli utenti: un registro messo li' da altri si toglie, non ci si scrive dentro
@@ -214,4 +222,5 @@ if ($codice -and -not (Test-Path -LiteralPath $segreto)) {
 # lavoro 68: con l'interruttore acceso il comando ha messo FastmediaAssistenza al posto di RustDesk
 if (-not (Test-Path -LiteralPath $exe)) { $exe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe" }
 $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''
+Fm-Fine
 Scrivi "Fatto. ID di questo computer: $id"

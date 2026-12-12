@@ -232,6 +232,12 @@ Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu"
 
 
 if ($env:CASO -like "*nuovo" -and $env:CASO -notlike "msi-*") {
+  # PC dove i file nuovi risultano dell'utente amministratore e non di «Administrators»: al giro dopo i nostri segni devono esserci ancora
+  $t = Get-Content -Raw prove/comando-acceso.ps1; $i = $t.IndexOf('$fmSystem = ['); $j = $t.IndexOf('# Modifica rapida')
+  . ([scriptblock]::Create($t.Substring($i, $j - $i))); $segno = "$stato\programma-release.txt"; $io = "*" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  icacls $segno /setowner $io | Out-Null; $primaSegno = (Get-Acl $segno).Owner
+  Fm-Fine; Fm-Blinda $fmStato
+  Esito "segni scritti da un amministratore col suo nome: tenuti" ($primaSegno -notmatch 'Administrators$' -and (Test-Path $segno) -and (Get-Acl $segno).Owner -match 'Administrators$') "$primaSegno"
   Write-Host "===== comando (interruttore spento) ====="
   & ([scriptblock]::Create((Get-Content -Raw prove/comando-spento.ps1))) *>&1 | ForEach-Object { Write-Host "  | $_" }
   Write-Host "========================================="

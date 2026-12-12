@@ -53,6 +53,14 @@ function Fm-Lavoro {
 }
 function Fm-Fine {
   if ($work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+  # su certi PC i file scritti da un amministratore risultano suoi e non di «Administrators»: si sistemano, se no al prossimo giro
+  # Fm-Blinda li toglierebbe (sono i segni di cosa e' installato). La cartella e' chiusa: dentro ci sono solo file nostri
+  if (Fm-Fidato $fmStato) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $fmStato -File -Force -ErrorAction SilentlyContinue)) {
+      if ((Fm-Collegamento $f.FullName) -or (Fm-Fidato $f.FullName)) { continue }
+      try { $s = New-Object Security.AccessControl.FileSecurity; $s.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))); Fm-Applica (New-Object IO.FileInfo($f.FullName)) $s } catch {}
+    }
+  }
   if ($fmSystem) { $env:TEMP = $fmTemp0; $env:TMP = $fmTmp0 }
 }
 # Modifica rapida della finestra spenta: con un clic nella finestra Windows la mette in pausa finche' non si preme Invio
@@ -166,7 +174,7 @@ try {
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm3'; $marchioSha = '8F61ED240A734CF1DC4E201889C73F6127FD798478E1FCFBCA6165DA2124CF15'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = '2C37CF9F69F663A910C4CDEF2E0B6C0959CBCDEAC96EF98D27506D3D87CA6258'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList
