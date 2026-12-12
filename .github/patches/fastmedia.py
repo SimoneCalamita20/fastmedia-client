@@ -13,7 +13,10 @@ MENU = r'%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs'
 def cambia(file, coppie):
     p = os.path.join(RADICE, *file.split("/"))
     t = open(p, encoding="utf-8", newline="").read()
+    crlf = "\r\n" in t   # sui runner Windows git scrive i file cosi'
     for vecchio, nuovo in coppie:
+        if crlf:
+            vecchio, nuovo = vecchio.replace("\n", "\r\n"), nuovo.replace("\n", "\r\n")
         if t.count(vecchio) != 1:
             sys.exit(f"::error::{file}: il pezzo da cambiare c'è {t.count(vecchio)} volte invece di una:\n{vecchio}")
         t = t.replace(vecchio, nuovo)
