@@ -166,7 +166,7 @@ try {
 # ufficiale accanto: avrebbe lo stesso ID), altrimenti il RustDesk ufficiale come prima
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
-$marchioRel = 'v1.5.3-fm3'; $marchioSha = 'B047907E27B4FFEE8B7B3CA869E5764235BB7A0563E94FB3337242D161B3F0C8'   # vuoti: interruttore spento in console
+$marchioRel = 'v1.5.3-fm3'; $marchioSha = 'ACD3329B92C73856FC8524599B963E451AD8DDFF821415357A642D4A1A742DD6'   # vuoti: interruttore spento in console
 $soloUfficiale = $false   # MSI dei tecnici: sempre il RustDesk ufficiale, FastmediaAssistenza non si tocca
 $conMarchio = (-not $soloUfficiale) -and (($marchioRel -ne '') -or (Test-Path -LiteralPath $fmExe))
 $togliUfficiale = $false; $migra = $false; $idVecchio = ""; $fmCreati = New-Object System.Collections.ArrayList

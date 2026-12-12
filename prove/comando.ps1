@@ -1,6 +1,7 @@
 ﻿# Prova su Windows del comando dell'accesso diretto generato dalla console (lavoro 59), con una finta console locale.
 # CASO=migrazione: c'e' RustDesk ufficiale -> FastmediaAssistenza con lo stesso ID, RustDesk tolto.
 # CASO=system-migrazione: come migrazione, ma lanciato da SYSTEM (come fa Atera). CASO=pwsh-nuovo: come nuovo, in PowerShell 7.
+# CASO=zip: installa-fastmedia.ps1 del pacchetto per GPO e Intune, da SYSTEM, con l'MSI ufficiale di RustDesk; poi una seconda volta.
 # CASO=aggiorna: dalla fm2 alla fm3 sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
 # Delle cartelle si guarda solo di chi sono e con quali permessi: nessun attacco.
 # CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
@@ -72,7 +73,7 @@ function Controlla-Cartelle($system) {
   Esito "l'icona dei collegamenti la leggono tutti, ma non la cambiano" ((Test-Path $ico) -and @((Get-Acl $ico).Access | Where-Object { $_.IdentityReference -match 'Users' -and $_.FileSystemRights -match 'Read' -and $_.FileSystemRights -notmatch 'Write|Modify|Full' }).Count -eq 1)
 }
 # il comando arriva da una console di prova (programma finto): qui si mette l'impronta vera della release
-foreach ($f in @("prove/comando-acceso.ps1", "prove/comando-spento.ps1", "prove/comando-nuovo-id.ps1", "prove/comando-msi-installa.ps1")) {
+foreach ($f in @("prove/comando-acceso.ps1", "prove/comando-spento.ps1", "prove/comando-nuovo-id.ps1", "prove/comando-zip.ps1", "prove/comando-msi-installa.ps1")) {
   $t = [IO.File]::ReadAllText((Resolve-Path $f)) -replace "\`$marchioSha = '[0-9A-F]{64}'", "`$marchioSha = '$($env:SHA_FM.ToUpper())'"
   [IO.File]::WriteAllText((Join-Path (Get-Location) $f), $t)
 }
@@ -150,7 +151,18 @@ if ($env:CASO -like "msi-*") {
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  | $_" }
   Write-Host "================================="
 } else {
-  Comando "prove/comando-acceso.ps1" $(if ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id") { "system" } elseif ($env:CASO -like "pwsh-*") { "pwsh" } else { "qui" })
+  if ($env:CASO -eq "zip") {
+    $z = "$PWD\pacchetto"; New-Item -ItemType Directory -Force $z | Out-Null; Copy-Item prove/comando-zip.ps1 "$z\installa-fastmedia.ps1"
+    Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile "$z\rustdesk-1.5.3-x86_64.msi" -UseBasicParsing
+    $x = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$z\installa-fastmedia.ps1`""
+    Register-ScheduledTask -TaskName zip68 -Action $x -User SYSTEM -RunLevel Highest -Force | Out-Null
+    foreach ($volta in "prima volta", "seconda volta") {
+      Start-ScheduledTask zip68; for ($i = 0; $i -lt 200; $i++) { Start-Sleep 3; if ((Get-ScheduledTask zip68).State -eq "Ready") { break } }
+      Esito "pacchetto per GPO e Intune, da SYSTEM, ${volta}: uscita 0" ((Get-ScheduledTaskInfo zip68).LastTaskResult -eq 0) (Get-ScheduledTaskInfo zip68).LastTaskResult
+    }
+    $reg = Get-Content "$env:windir\Temp\fastmedia-rustdesk.log"; $reg | ForEach-Object { Write-Host "  | $_" }
+    Esito "registro: scritto l'ID del PC" (($reg -join ' ') -match 'ID di questo computer: \d{8,}')
+  } else { Comando "prove/comando-acceso.ps1" $(if ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id", "zip") { "system" } elseif ($env:CASO -like "pwsh-*") { "pwsh" } else { "qui" }) }
 }
 Esito "FastmediaAssistenza installato e servizio attivo" ((Test-Path $fmExe) -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue).Status -eq "Running")
 Esito "RustDesk ufficiale assente (programma e servizio)" (-not (Test-Path $rdExe) -and -not (Get-Service RustDesk -ErrorAction SilentlyContinue))
@@ -159,7 +171,7 @@ $r = @(Ricevuti)
 Esito "console: una registrazione con l'ID del PC e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password_lunga -eq 20) ($r | ConvertTo-Json -Compress)
 Esito "il programma installato e' la fm3" ((Impronta $dll) -eq $DLL_FM3) (Impronta $dll)
 if ($env:CASO -in "aggiorna", "dopo-msi") { Esito "stesso ID di prima" ($id -eq $idVecchio) "$idVecchio -> $id" }
-if ($env:CASO -notlike "msi-*") { Controlla-Cartelle ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id") }
+if ($env:CASO -notlike "msi-*") { Controlla-Cartelle ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id", "zip") }
 else { Esito "ProgramData\Fastmedia: chiusa agli altri utenti" (Chiusa $stato) ((Normali $stato) -join ', ') }
 if ($env:CASO -eq "cartelle") {
   Esito "cartella di un altro: messa da parte, quello che c'era dentro non conta" (@(Get-ChildItem "$stato.non-fidata-*").Count -eq 1 -and -not (Test-Path "$stato\piantato.txt"))
