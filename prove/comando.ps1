@@ -3,6 +3,7 @@
 # CASO=system-migrazione: come migrazione, ma lanciato da SYSTEM (come fa Atera). CASO=pwsh-nuovo: come nuovo, in PowerShell 7.
 # CASO=zip: installa-fastmedia.ps1 del pacchetto per GPO e Intune, da SYSTEM, con l'MSI ufficiale di RustDesk; poi una seconda volta.
 # CASO=msi-sopra: RustDesk messo dal suo MSI ufficiale, poi l'MSI unico col marchio gia' pubblicato (3.0.3), solo programma.
+# CASO=msi-rdmsi-migrazione: come msi-migrazione, ma RustDesk era stato messo dal suo MSI: deve restare fermo e disattivato.
 # CASO=aggiorna: dalla fm2 alla fm3 sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
 # Delle cartelle si guarda solo di chi sono e con quali permessi: nessun attacco.
 # CASO=nuovo: PC senza niente -> FastmediaAssistenza; poi il comando a interruttore spento non mette RustDesk accanto.
@@ -85,7 +86,10 @@ $idVecchio = ""
 if ($env:CASO -like "*migrazione" -or $env:CASO -eq "profili") {
   $rd = Join-Path $env:TEMP "rustdesk.exe"
   Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.exe" -OutFile $rd -UseBasicParsing
-  $p = Start-Process -FilePath $rd -ArgumentList "--silent-install" -PassThru
+  if ($env:CASO -like "*rdmsi*") {
+    Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile "$env:TEMP\rd.msi" -UseBasicParsing
+    $p = Start-Process msiexec.exe -ArgumentList "/i `"$env:TEMP\rd.msi`" /qn /norestart" -PassThru -Wait
+  } else { $p = Start-Process -FilePath $rd -ArgumentList "--silent-install" -PassThru }
   for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $rdExe) -and (Get-Service RustDesk -ErrorAction SilentlyContinue) -and -not @(Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count) { break } }
   $idVecchio = Leggi-Id $rdExe
   Esito "RustDesk ufficiale installato (ID $idVecchio)" ($idVecchio.Length -ge 8)
@@ -183,7 +187,8 @@ if ($env:CASO -like "msi-*") {
   } else { Comando "prove/comando-acceso.ps1" $(if ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id", "zip") { "system" } elseif ($env:CASO -like "pwsh-*") { "pwsh" } else { "qui" }) }
 }
 Esito "FastmediaAssistenza installato e servizio attivo" ((Test-Path $fmExe) -and (Get-Service FastmediaAssistenza -ErrorAction SilentlyContinue).Status -eq "Running")
-Esito "RustDesk ufficiale assente (programma e servizio)" (-not (Test-Path $rdExe) -and -not (Get-Service RustDesk -ErrorAction SilentlyContinue))
+if ($env:CASO -like "*rdmsi*") { $sv = Get-Service RustDesk -EA SilentlyContinue; Esito "RustDesk messo dal suo MSI: resta, ma fermo e disattivato" ("$($sv.Status)/$($sv.StartType)" -eq "Stopped/Disabled") "$($sv.Status)/$($sv.StartType)" }
+else { Esito "RustDesk ufficiale assente (programma e servizio)" (-not (Test-Path $rdExe) -and -not (Get-Service RustDesk -ErrorAction SilentlyContinue)) }
 $id = Leggi-Id $fmExe
 $r = @(Ricevuti)
 Esito "console: una registrazione con l'ID del PC e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password_lunga -eq 20) ($r | ConvertTo-Json -Compress)

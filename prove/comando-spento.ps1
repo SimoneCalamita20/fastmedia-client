@@ -405,7 +405,7 @@ if ($togliUfficiale -and (-not $id -or (-not $nuovoId -and $id -ne $idVecchio)))
 if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
   Write-Host "Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)"
   # lavoro 68: se RustDesk viene dal suo MSI (anche dal nostro ZIP per GPO e Intune), «--uninstall» apre una finestra di conferma:
-  # da SYSTEM non la vede nessuno e RustDesk resta. Si toglie con msiexec in silenzio; dentro un altro MSI risponde 1618 e resta fermo
+  # da SYSTEM non la vede nessuno e RustDesk resta. Il comando lo toglie in silenzio; l'MSI non puo' (due installazioni insieme): resta fermo
   $msiRd = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object {
     $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' -and $_.GetValue('WindowsInstaller') -eq 1 -and $_.GetValue('DisplayName') -eq 'RustDesk' } | ForEach-Object { $_.PSChildName })
   try {
@@ -413,7 +413,7 @@ if ($togliUfficiale -and (Test-Path -LiteralPath $rdExe)) {
       foreach ($g in $msiRd) { $q = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -ArgumentList "/x $g /qn /norestart REBOOT=ReallySuppress" -PassThru; $null = $q.WaitForExit(300000) }
     } else { $q = Start-Process -FilePath $rdExe -ArgumentList "--uninstall" -PassThru; $null = $q.WaitForExit(120000) }
   } catch {}
-  for ($i = 0; $i -lt 30 -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
+  for ($i = 0; $i -lt 30 -and -not ($msiRd.Count -and $false) -and (Get-Service -Name RustDesk -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 2 }
   if (Get-Service -Name RustDesk -ErrorAction SilentlyContinue) { Write-Host "RustDesk non si e' disinstallato: resta fermo e disattivato" }
   Start-Service -Name $svcName -ErrorAction SilentlyContinue
 }
