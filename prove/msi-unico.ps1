@@ -206,6 +206,7 @@ switch ($env:CASO) {
   $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
   Esito "file dell'utente del profilo (non amministratore): si legge, PC su un altro server, si ferma (1603)" ($u -eq 1603 -and $righe -match "altro server RustDesk \(altro\.prova\.invalid\)" -and -not (Test-Path $fm)) "$u"
   icacls $t /setowner "*S-1-5-32-544" | Out-Null
+  Remove-Item ricevuti.jsonl -EA SilentlyContinue   # il caso di prima segnala giustamente il server: qui contano solo le chiamate nuove
   $prima = @(Get-Content $log -EA SilentlyContinue).Count; $u = Msi "/i `"$f`""
   $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
   # 3.0.5 (Decisione 86): come il comando del lavoro 72, nel dubbio si ferma, senza mandare la chiave alla console
