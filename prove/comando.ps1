@@ -210,9 +210,16 @@ if ($env:CASO -eq "profili") {
   Remove-Item "$env:APPDATA\RustDesk\config\RustDesk2.toml" -Force -EA SilentlyContinue
   [IO.File]::WriteAllText($f, "rendezvous_server = ''`n[options]`nkey = 'CHIAVEDIALTRI='`ncustom-rendezvous-server = 'altro.prova.invalid'`n")
   icacls $f /setowner "*S-1-5-32-544" | Out-Null
-  Esito "file di un altro proprietario nel profilo: non si legge" (-not @(Fm-LeggiProfili RustDesk).Count)
+  # lavoro 72: un file di cui non si e' sicuri (qui di «Administrators», ma l'utente non e' amministratore) non si salta piu': esce col
+  # segno del dubbio e, se indica un altro server, il comando si ferma senza spostare il PC e senza mandare la chiave alla console
+  $u = @(Fm-LeggiProfili RustDesk)
+  Esito "file di un altro proprietario nel profilo: esce col segno del dubbio" ($u.Count -eq 1 -and "$($u[0])".StartsWith('#FM-DUBBIO') -and "$($u[0])" -match 'CHIAVEDIALTRI=') ($u -join ' | ')
+  $o = Comando "prove/comando-acceso.ps1" 6>&1 | Out-String; Write-Host $o
+  $tutte = @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue)
+  Esito "file dubbio con un altro server: il comando si ferma (nel dubbio non sposto il PC), non installa e non manda niente alla console" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not $tutte.Count -and $o -match 'nel dubbio non sposto il PC') ($tutte -join ' | ')
   icacls $f /setowner "*$sid" | Out-Null
-  Esito "file dell'utente del profilo: si legge" ((Fm-LeggiProfili RustDesk | Out-String) -match 'CHIAVEDIALTRI=')
+  $u = @(Fm-LeggiProfili RustDesk)
+  Esito "file dell'utente del profilo: si legge come prima, senza segno del dubbio" ($u.Count -eq 1 -and "$($u[0])" -match 'CHIAVEDIALTRI=' -and -not "$($u[0])".StartsWith('#FM-DUBBIO')) ($u -join ' | ')
   Comando "prove/comando-acceso.ps1"
   Esito "PC gia' su un altro server: non si sposta, non si installa e non si registra niente (Decisione 55)" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not @(Ricevuti).Count)
   Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
