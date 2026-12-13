@@ -134,12 +134,13 @@ namespace Fastmedia
         public static void Pausa(double secondi) { Thread.Sleep((int)(secondi * 1000)); }
 
         /// <summary>Le cartelle AppData\Roaming di tutti gli utenti del PC.</summary>
-        /// <summary>MSI 3.0.4 (voce msi-unico-lettura-profili): la configurazione di <paramref name="nome"/> nei profili degli utenti,
-        /// solo se il file aperto e' davvero dell'utente di quel profilo (o degli amministratori, se quell'utente e' un
-        /// amministratore del PC). Come il comando (lavoro 68): un collegamento messo li' da un utente non fa leggere un file di altri.</summary>
-        public static List<string> LeggiProfili(string nome)
+        /// <summary>MSI 3.0.4 (voce msi-unico-lettura-profili), 3.0.5 (Decisione 86): la configurazione di <paramref name="nome"/> nei
+        /// profili degli utenti, col testo e se e' «certa»: il file aperto e' dell'utente di quel profilo (o degli amministratori, se
+        /// quell'utente e' un amministratore del PC). Un file di un altro proprietario esce come non certo; uno che non si legge o
+        /// oltre 1 MB esce col testo null. Come Fm-LeggiProfili del comando (lavoro 72): nel dubbio chi chiama si ferma.</summary>
+        public static List<Tuple<string, bool>> LeggiProfili(string nome)
         {
-            var testi = new List<string>();
+            var testi = new List<Tuple<string, bool>>();
             HashSet<string> amm = null;
             RegistryKey lista;
             try { lista = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"); } catch (Exception) { return testi; }
@@ -148,28 +149,33 @@ namespace Fastmedia
                 foreach (var sid in lista.GetSubKeyNames())
                 {
                     if (!Regex.IsMatch(sid, "^S-1-(5-21|12-1)-")) continue;
-                    string profilo;
-                    try { using (var k = lista.OpenSubKey(sid)) profilo = k == null ? "" : (k.GetValue("ProfileImagePath") as string ?? ""); } catch (Exception) { continue; }
-                    if (profilo == "") continue;
-                    var f = Path.Combine(Environment.ExpandEnvironmentVariables(profilo), "AppData", "Roaming", nome, "config", nome + "2.toml");
+                    string f;
                     try
                     {
+                        string profilo;
+                        using (var k = lista.OpenSubKey(sid)) profilo = k == null ? "" : (k.GetValue("ProfileImagePath") as string ?? "");
+                        if (profilo == "") continue;
+                        f = Path.Combine(Environment.ExpandEnvironmentVariables(profilo), "AppData", "Roaming", nome, "config", nome + "2.toml");
                         if (!File.Exists(f)) continue;
+                    }
+                    catch (Exception) { continue; }   // profilo su un disco che non c'e': niente file, come il comando
+                    try
+                    {
                         using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                         {
                             var di = (fs.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier);
                             var dello = di == null ? "" : di.Value;
-                            if (dello != sid)
+                            var certo = dello == sid;
+                            if (!certo && dello == "S-1-5-32-544")
                             {
-                                if (dello != "S-1-5-32-544") continue;
                                 if (amm == null) amm = Amministratori();
-                                if (!sid.EndsWith("-500") && !amm.Contains(sid)) continue;
+                                certo = sid.EndsWith("-500") || amm.Contains(sid);
                             }
-                            if (fs.Length > 1024 * 1024) continue;
-                            using (var r = new StreamReader(fs)) testi.Add(r.ReadToEnd());
+                            if (fs.Length > 1024 * 1024) throw new IOException("file troppo grande");
+                            using (var r = new StreamReader(fs)) testi.Add(Tuple.Create(r.ReadToEnd(), certo));
                         }
                     }
-                    catch (Exception) { }
+                    catch (Exception) { testi.Add(Tuple.Create((string)null, false)); }
                 }
             return testi;
         }

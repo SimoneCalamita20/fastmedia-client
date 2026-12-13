@@ -272,17 +272,24 @@ namespace Fastmedia
         private static void ControllaAltroServer(Sede sede)
         {
             var trovati = new List<KeyValuePair<string, string>>();   // chiave, indirizzo
+            var dubbio = false;
             foreach (var n in new[] { RD, FM })
             {
                 if (!File.Exists(n == RD ? RdExe : FmExe)) continue;
                 // 3.0.4: senza la configurazione del servizio si leggono i profili, ma solo i file davvero dei loro utenti
                 var fs = Path.Combine(Sis.RoamingServizio[0], n, "config", n + "2.toml");
-                var testi = File.Exists(fs) ? new List<string> { Sis.LeggiFile(fs) } : Sis.LeggiProfili(n);
-                foreach (var t in testi)
+                var testi = File.Exists(fs) ? new List<Tuple<string, bool>> { Tuple.Create(Sis.LeggiFile(fs), true) } : Sis.LeggiProfili(n);
+                foreach (var x in testi)
                 {
+                    if (x.Item1 == null) { dubbio = true; continue; }   // 3.0.5: file che non si legge = dubbio
+                    var t = x.Item1;
                     var k = Regex.Match(t, "(?m)^\\s*key\\s*=\\s*['\"]([^'\"]*)['\"]").Groups[1].Value;
                     var h = Regex.Match(t, "(?m)^\\s*custom-rendezvous-server\\s*=\\s*['\"]([^'\"]*)['\"]").Groups[1].Value;
-                    if (k != "") trovati.Add(new KeyValuePair<string, string>(k, h));
+                    if (k == "") continue;
+                    if (x.Item2) trovati.Add(new KeyValuePair<string, string>(k, h));
+                    // 3.0.5 (Decisione 86): file non certo che indica un altro server: nel dubbio ci si ferma. Non vale come «gia' nostro»
+                    // e la sua chiave non va alla console
+                    else if (k != sede.Chiave && !Regex.Replace(h, ":[0-9]+\\z", "").Equals(sede.Host, StringComparison.OrdinalIgnoreCase)) dubbio = true;
                 }
             }
             var giaNostro = trovati.Any(t => t.Key == sede.Chiave);
@@ -307,6 +314,8 @@ namespace Fastmedia
                     throw new Fermo("Questo PC e' gia' collegato a un altro server RustDesk (" + dove + "): non lo sposto. Usa il comando dell'accesso diretto (o l'MSI) di quel server, dalla sua pagina in console. Se era un nostro server eliminato: in console, Server dedicati, premi 'Era un nostro server' e riapri il file.");
                 }
             }
+            if (dubbio)
+                throw new Fermo("In un profilo utente di questo PC c'e' una configurazione di RustDesk che potrebbe indicare un altro server, ma non riesco a capire se e' davvero di quell'utente: nel dubbio non sposto il PC. Avvisa Fastmedia: si controlla a mano.");
             if (!sede.Interna || sede.Codice == "" || giaNostro) return;
             for (var t = 1; ; t++)   // all'avvio del PC (GPO, Intune) la rete puo' non essere ancora pronta
                 try

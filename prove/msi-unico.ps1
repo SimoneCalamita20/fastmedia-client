@@ -206,9 +206,16 @@ switch ($env:CASO) {
   $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
   Esito "file dell'utente del profilo (non amministratore): si legge, PC su un altro server, si ferma (1603)" ($u -eq 1603 -and $righe -match "altro server RustDesk \(altro\.prova\.invalid\)" -and -not (Test-Path $fm)) "$u"
   icacls $t /setowner "*S-1-5-32-544" | Out-Null
+  Remove-Item ricevuti.jsonl -EA SilentlyContinue   # il caso di prima segnala giustamente il server: qui contano solo le chiamate nuove
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count; $u = Msi "/i `"$f`""
+  $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
+  # 3.0.5 (Decisione 86): come il comando del lavoro 72, nel dubbio si ferma, senza mandare la chiave alla console
+  Esito "stesso file ma degli amministratori (l'utente non lo e'): nel dubbio si ferma (1603), niente installato" ($u -eq 1603 -and $righe -match "nel dubbio non sposto il PC" -and -not (Test-Path $fm)) "$u $($righe.Substring(0, [Math]::Min(300, $righe.Length)))"
+  Esito "la chiave del file dubbio non va alla console" (-not @(Ricevuti "server-sconosciuto").Count -and -not @(Ricevuti "msi-server" | Where-Object { "$($_ | ConvertTo-Json -Depth 5)" -match 'CHIAVEDIALTRI' }).Count)
+  icacls $t /setowner "*$sid" | Out-Null; Remove-Item $t -Force
   $prima = @(Get-Content $log -EA SilentlyContinue).Count; $null = Msi "/i `"$f`""
   $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
-  Esito "stesso file ma degli amministratori (l'utente non lo e'): non si legge, nessun «altro server»" ($righe -notmatch "altro server RustDesk") ($righe.Substring(0, [Math]::Min(300, $righe.Length)))
+  Esito "senza file nel profilo: nessun dubbio e nessun «altro server»" ($righe -notmatch "nel dubbio non sposto|altro server RustDesk") ($righe.Substring(0, [Math]::Min(300, $righe.Length)))
 }
 "marchio-nuovo" {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"

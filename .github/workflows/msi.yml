@@ -4,7 +4,7 @@ name: MSI unico
 on:
   workflow_dispatch:
   push:
-    branches: [msi-unico, finestra, msi-3.0.4]
+    branches: [msi-unico, finestra, msi-3.0.5]
     paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
