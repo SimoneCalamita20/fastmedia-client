@@ -149,6 +149,63 @@ switch ($env:CASO) {
   Esito "poi l'MSI col RustDesk ufficiale: non lo mette accanto" ((Msi "/i `"$g`"") -eq 0 -and -not (Test-Path $rd) -and (Id $fm) -eq $id)
   Esito "disinstallazione: resta (ha preso il posto del programma del cliente), col suo collegamento" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm) -and (Uno-Solo $fm)) (Testo-Collegamenti)
 }
+"marchio-rdmsi" {
+  # 3.0.4 (voce msi-unico-rustdesk-msi): RustDesk messo dal suo MSI ufficiale. Prima restava sul PC, fermo, dopo circa 3 minuti
+  Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile "$env:TEMP\rd.msi" -UseBasicParsing
+  $p = Start-Process msiexec.exe -ArgumentList "/i `"$env:TEMP\rd.msi`" /qn /norestart" -PassThru -Wait
+  for ($i = 0; $i -lt 60 -and -not ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running"); $i++) { Start-Sleep 2 }
+  $j = '{"host":"altro.prova.invalid","relay":"","api":"","key":"' + $n.chiaveA + '"}'; $b = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($j)).Replace('+', '-').Replace('/', '_').ToCharArray(); [array]::Reverse($b)
+  & $rd --config (-join $b) | Out-Null; Start-Sleep 3; $id = Id $rd
+  $rdMsi = { @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -eq 'RustDesk' -and $_.WindowsInstaller -eq 1 }) }
+  Esito "RustDesk installato col suo MSI (ID $id)" ($p.ExitCode -eq 0 -and $id.Length -ge 8 -and @(& $rdMsi).Count -eq 1) "$($p.ExitCode)"
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  $t0 = Get-Date; $u = Msi "/i `"$f`""; $sec = [int]((Get-Date) - $t0).TotalSeconds
+  Esito "passaggio a FastmediaAssistenza: uscita 0, in meno di 2 minuti ($sec s)" ($u -eq 0 -and $sec -lt 120) "$u, $sec s"
+  Esito "stesso ID ($id), FastmediaAssistenza acceso e collegato" ((Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
+  for ($i = 0; $i -lt 60 -and (@(& $rdMsi).Count -or (Test-Path $rd)); $i++) { Start-Sleep 10 }
+  Esito "dopo la fine dell'MSI RustDesk sparisce da solo (programma, servizio, voce in App installate)" (-not @(& $rdMsi).Count -and -not (Test-Path $rd) -and -not (Servizio RustDesk)) "$(@(& $rdMsi).Count) $(Test-Path $rd) $(Servizio RustDesk)"
+  Esito "l'attivita' che l'ha tolto e il suo file non ci sono piu'" (-not (Get-ScheduledTask -TaskName "Fastmedia Assistenza - togli RustDesk" -EA SilentlyContinue) -and -not (Test-Path "$env:ProgramData\Fastmedia\togli-rustdesk.cmd"))
+  Esito "FastmediaAssistenza ancora acceso, stesso ID, un solo collegamento" ((Servizio FastmediaAssistenza) -eq "Running" -and (Id $fm) -eq $id -and (Uno-Solo $fm)) (Testo-Collegamenti)
+  Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
+}
+"marchio-id-diverso" {
+  # 3.0.4 (voce msi-unico-id-presto): RustDesk con un ID che non e' quello della scheda di rete. La 3.0.3 si fermava al primo lancio 2 volte su 3
+  $id0 = RustDesk-Di-Prima $n.chiaveA
+  $nuovo = "$(Get-Random -Minimum 600000000 -Maximum 999999999)"
+  Stop-Service RustDesk -Force; Get-Process rustdesk -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue; Start-Sleep 2
+  $t = "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config\RustDesk.toml"
+  $righe = @(Get-Content $t | Where-Object { $_ -notmatch '^\s*(id|enc_id)\s*=' }); [IO.File]::WriteAllLines($t, [string[]](@("id = '$nuovo'") + $righe))
+  Start-Service RustDesk; Start-Sleep 15; $id = Id $rd
+  Esito "RustDesk con un ID diverso da quello della scheda di rete ($id0 -> $id)" ($id -eq $nuovo) "$nuovo, $id"
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  Esito "al primo lancio: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  Esito "stesso ID ($id), RustDesk tolto, FastmediaAssistenza acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and (Servizio FastmediaAssistenza) -eq "Running")
+  Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
+}
+"marchio-profili" {
+  # 3.0.4 (voce msi-unico-lettura-profili): senza la configurazione del servizio il server si legge dal profilo di un utente, ma solo
+  # se il file e' davvero di quell'utente
+  $null = RustDesk-Di-Prima ""
+  Stop-Service RustDesk -Force; Set-Service RustDesk -StartupType Disabled; Get-Process rustdesk -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue; Start-Sleep 2
+  Remove-Item "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config\RustDesk2.toml" -Force -EA SilentlyContinue
+  Remove-Item "$env:APPDATA\RustDesk\config\RustDesk2.toml" -Force -EA SilentlyContinue
+  $pw = ConvertTo-SecureString ("Pv1!" + [guid]::NewGuid().ToString("N").Substring(0, 16)) -AsPlainText -Force
+  New-LocalUser normale -Password $pw | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member normale -EA SilentlyContinue
+  $sid = (Get-LocalUser normale).SID.Value
+  Start-Process cmd.exe -ArgumentList "/c exit" -Credential (New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\normale", $pw)) -WorkingDirectory C:\ -LoadUserProfile -Wait
+  $pr = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+  $t = "$pr\AppData\Roaming\RustDesk\config\RustDesk2.toml"; New-Item -ItemType Directory -Force (Split-Path $t) | Out-Null
+  [IO.File]::WriteAllText($t, "rendezvous_server = ''`n[options]`nkey = 'CHIAVEDIALTRI='`ncustom-rendezvous-server = 'altro.prova.invalid'`n")
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  icacls $t /setowner "*$sid" | Out-Null
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count; $u = Msi "/i `"$f`""
+  $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
+  Esito "file dell'utente del profilo (non amministratore): si legge, PC su un altro server, si ferma (1603)" ($u -eq 1603 -and $righe -match "altro server RustDesk \(altro\.prova\.invalid\)" -and -not (Test-Path $fm)) "$u"
+  icacls $t /setowner "*S-1-5-32-544" | Out-Null
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count; $null = Msi "/i `"$f`""
+  $righe = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima) -join "`n"
+  Esito "stesso file ma degli amministratori (l'utente non lo e'): non si legge, nessun «altro server»" ($righe -notmatch "altro server RustDesk") ($righe.Substring(0, [Math]::Min(300, $righe.Length)))
+}
 "marchio-nuovo" {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   Esito "PC vuoto: FastmediaAssistenza installato e collegato" ((Msi "/i `"$f`"") -eq 0 -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA -and -not (Test-Path $rd))

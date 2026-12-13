@@ -1,4 +1,5 @@
 // Cose di Windows usate dall'installazione: registro, processi, servizi, chiamate alla console.
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -133,16 +134,78 @@ namespace Fastmedia
         public static void Pausa(double secondi) { Thread.Sleep((int)(secondi * 1000)); }
 
         /// <summary>Le cartelle AppData\Roaming di tutti gli utenti del PC.</summary>
-        public static IEnumerable<string> RoamingUtenti()
+        /// <summary>MSI 3.0.4 (voce msi-unico-lettura-profili): la configurazione di <paramref name="nome"/> nei profili degli utenti,
+        /// solo se il file aperto e' davvero dell'utente di quel profilo (o degli amministratori, se quell'utente e' un
+        /// amministratore del PC). Come il comando (lavoro 68): un collegamento messo li' da un utente non fa leggere un file di altri.</summary>
+        public static List<string> LeggiProfili(string nome)
         {
-            var utenti = Path.Combine(Path.GetPathRoot(Windows), "Users");
-            string[] d;
-            try { d = Directory.GetDirectories(utenti); } catch (Exception) { yield break; }
-            foreach (var u in d)
+            var testi = new List<string>();
+            HashSet<string> amm = null;
+            RegistryKey lista;
+            try { lista = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"); } catch (Exception) { return testi; }
+            if (lista == null) return testi;
+            using (lista)
+                foreach (var sid in lista.GetSubKeyNames())
+                {
+                    if (!Regex.IsMatch(sid, "^S-1-(5-21|12-1)-")) continue;
+                    string profilo;
+                    try { using (var k = lista.OpenSubKey(sid)) profilo = k == null ? "" : (k.GetValue("ProfileImagePath") as string ?? ""); } catch (Exception) { continue; }
+                    if (profilo == "") continue;
+                    var f = Path.Combine(Environment.ExpandEnvironmentVariables(profilo), "AppData", "Roaming", nome, "config", nome + "2.toml");
+                    try
+                    {
+                        if (!File.Exists(f)) continue;
+                        using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        {
+                            var di = (fs.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier);
+                            var dello = di == null ? "" : di.Value;
+                            if (dello != sid)
+                            {
+                                if (dello != "S-1-5-32-544") continue;
+                                if (amm == null) amm = Amministratori();
+                                if (!sid.EndsWith("-500") && !amm.Contains(sid)) continue;
+                            }
+                            if (fs.Length > 1024 * 1024) continue;
+                            using (var r = new StreamReader(fs)) testi.Add(r.ReadToEnd());
+                        }
+                    }
+                    catch (Exception) { }
+                }
+            return testi;
+        }
+
+        /// <summary>SID dei membri del gruppo locale Administrators (S-1-5-32-544, qualunque sia la lingua di Windows).</summary>
+        private static HashSet<string> Amministratori()
+        {
+            var s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                var r = Path.Combine(u, @"AppData\Roaming");
-                if (Directory.Exists(r)) yield return r;
+                using (var q = new ManagementObjectSearcher("SELECT * FROM Win32_Group WHERE LocalAccount=TRUE AND SID='S-1-5-32-544'"))
+                    foreach (ManagementObject g in q.Get())
+                        foreach (ManagementBaseObject m in g.GetRelated("Win32_Account", "Win32_GroupUser", null, null, "PartComponent", "GroupComponent", false, null))
+                        { var x = m["SID"] as string; if (!string.IsNullOrEmpty(x)) s.Add(x); }
             }
+            catch (Exception) { }
+            return s;
+        }
+
+        /// <summary>MSI 3.0.4 (voce msi-unico-rustdesk-msi): il codice di prodotto del RustDesk installato col suo MSI, se c'e'.</summary>
+        public static List<string> MsiRustDesk()
+        {
+            var g = new List<string>();
+            try
+            {
+                using (var u = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"))
+                    if (u != null)
+                        foreach (var n in u.GetSubKeyNames())
+                        {
+                            if (!Regex.IsMatch(n, "^\\{[0-9A-Fa-f-]{36}\\}$")) continue;
+                            using (var k = u.OpenSubKey(n))
+                                if (k != null && Convert.ToString(k.GetValue("WindowsInstaller")) == "1" && (k.GetValue("DisplayName") as string) == "RustDesk") g.Add(n);
+                        }
+            }
+            catch (Exception) { }
+            return g;
         }
 
         public static string Sha256(string file)

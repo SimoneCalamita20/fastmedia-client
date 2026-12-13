@@ -4,7 +4,7 @@ name: MSI unico
 on:
   workflow_dispatch:
   push:
-    branches: [msi-unico, finestra]
+    branches: [msi-unico, finestra, msi-3.0.4]
     paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione

@@ -180,7 +180,7 @@ namespace Fastmedia
                 Sis.RiavviaServizio(app);
                 File.WriteAllText(SegnoConfig, cfg);
             }
-            var id = Sis.LeggiId(exe, 15);
+            var id = togliUfficiale ? AspettaIdVecchio() : Sis.LeggiId(exe, 15);
             FinePassaggio(id);
             if (sede != null) Ricorda(sede.Testo);
             if (sede != null && sede.Codice != "" && !tecnici)
@@ -275,9 +275,10 @@ namespace Fastmedia
             foreach (var n in new[] { RD, FM })
             {
                 if (!File.Exists(n == RD ? RdExe : FmExe)) continue;
-                var f = new List<string> { Path.Combine(Sis.RoamingServizio[0], n, "config", n + "2.toml") }.Where(File.Exists).ToList();
-                if (f.Count == 0) f = Sis.RoamingUtenti().Select(r => Path.Combine(r, n, "config", n + "2.toml")).Where(File.Exists).ToList();
-                foreach (var t in f.Select(Sis.LeggiFile))
+                // 3.0.4: senza la configurazione del servizio si leggono i profili, ma solo i file davvero dei loro utenti
+                var fs = Path.Combine(Sis.RoamingServizio[0], n, "config", n + "2.toml");
+                var testi = File.Exists(fs) ? new List<string> { Sis.LeggiFile(fs) } : Sis.LeggiProfili(n);
+                foreach (var t in testi)
                 {
                     var k = Regex.Match(t, "(?m)^\\s*key\\s*=\\s*['\"]([^'\"]*)['\"]").Groups[1].Value;
                     var h = Regex.Match(t, "(?m)^\\s*custom-rendezvous-server\\s*=\\s*['\"]([^'\"]*)['\"]").Groups[1].Value;
@@ -446,6 +447,23 @@ namespace Fastmedia
             Sis.AvviaServizio(RD);
         }
 
+        /// <summary>MSI 3.0.4 (voce msi-unico-id-presto): subito dopo il riavvio del servizio «--get-id» puo' dare per qualche secondo un
+        /// ID diverso da quello vero (la 3.0.3 si fermava al primo lancio 2 volte su 3). Si aspetta il servizio e si rilegge per
+        /// un minuto al massimo finche' non torna l'ID di RustDesk; solo allora, se e' ancora diverso, si torna indietro.</summary>
+        private static string AspettaIdVecchio()
+        {
+            Sis.AspettaServizio(app);
+            var id = "";
+            for (var i = 0; i < 30; i++)
+            {
+                Sis.Pausa(2);
+                id = Sis.LeggiId(exe, 1);
+                if (id == idVecchio) { if (i > 0) Sis.Scrivi("ID giusto dopo " + (2 * i + 2) + " secondi"); return id; }
+            }
+            Sis.Scrivi("ID riletto per un minuto: " + (id == "" ? "non leggibile" : id) + " (RustDesk aveva " + idVecchio + ")");
+            return id;
+        }
+
         /// <summary>RustDesk si toglie solo adesso, e solo se l'ID e' rimasto lo stesso; altrimenti torna com'era.</summary>
         private static void FinePassaggio(string id)
         {
@@ -458,10 +476,51 @@ namespace Fastmedia
             togliUfficiale = false;   // da qui FastmediaAssistenza e' a posto: non si torna piu' indietro
             if (!File.Exists(RdExe)) return;
             Sis.Scrivi("Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)");
+            var msiRd = Sis.MsiRustDesk();
+            if (msiRd.Count > 0)
+            {
+                // 3.0.4 (voce msi-unico-rustdesk-msi): RustDesk messo col suo MSI. «--uninstall» apre una finestra che da SYSTEM non vede
+                // nessuno (la 3.0.3 aspettava 3 minuti e RustDesk restava) e due MSI insieme non si possono: RustDesk si ferma e si
+                // disattiva subito, e un'attivita' di Windows lo toglie in silenzio appena finisce questo MSI.
+                FermaUfficiale();
+                Sis.AvvioServizio(RD, false);
+                TogliDopo(msiRd);
+                Sis.AvviaServizio(app);
+                return;
+            }
             Sis.Disinstalla(RdExe);
             for (var i = 0; i < 30 && Sis.Servizio(RD) != null; i++) Sis.Pausa(2);
             if (Sis.Servizio(RD) != null) Sis.Scrivi("RustDesk non si e' disinstallato: resta fermo e disattivato");
             Sis.AvviaServizio(app);
+        }
+
+        private const string AttivitaTogli = "Fastmedia Assistenza - togli RustDesk";
+
+        /// <summary>Attivita' di Windows (SYSTEM) che disinstalla i prodotti MSI dati appena Windows Installer e' libero (1618 = un'altra
+        /// installazione in corso: si riprova ogni 30 secondi per 20 minuti al massimo), poi cancella se stessa e il suo file.</summary>
+        private static void TogliDopo(List<string> prodotti)
+        {
+            try
+            {
+                var file = Path.Combine(Sis.Stato, "togli-rustdesk.cmd");   // cartella chiusa agli utenti normali (PreparaCartelle)
+                var righe = new List<string> { "@echo off" };
+                foreach (var g in prodotti.Where(x => Regex.IsMatch(x, "^\\{[0-9A-Fa-f-]{36}\\}$")))
+                {
+                    var e = "f" + righe.Count;
+                    righe.Add("set n=0");
+                    righe.Add(":" + e);
+                    righe.Add("\"%SystemRoot%\\System32\\msiexec.exe\" /x " + g + " /qn /norestart REBOOT=ReallySuppress");
+                    righe.Add("if \"%errorlevel%\"==\"1618\" if %n% LSS 40 (set /a n+=1 & ping -n 31 127.0.0.1 >nul & goto " + e + ")");
+                }
+                righe.Add("schtasks.exe /Delete /TN \"" + AttivitaTogli + "\" /F >nul 2>&1");
+                righe.Add("del \"%~f0\"");
+                File.WriteAllText(file, string.Join("\r\n", righe) + "\r\n");
+                var st = Path.Combine(Sis.Windows, "System32", "schtasks.exe");
+                Sis.Leggi(st, "/Create /TN \"" + AttivitaTogli + "\" /TR \"" + file + "\" /SC ONCE /ST 00:00 /RU SYSTEM /RL HIGHEST /F");
+                Sis.Leggi(st, "/Run /TN \"" + AttivitaTogli + "\"");
+                Sis.Scrivi("RustDesk (installato col suo MSI) fermo e disattivato: lo toglie l'attivita' \"" + AttivitaTogli + "\" appena finisce questo MSI");
+            }
+            catch (Exception e) { Sis.Scrivi("RustDesk resta fermo e disattivato (attivita' per toglierlo non creata: " + e.Message + ")"); }
         }
 
         private static void CreaServizioSeManca()
