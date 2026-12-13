@@ -129,7 +129,7 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza.msi" "rinominato.msi"
   Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$cartella\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
-  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "3.0.3" -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
+  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq (Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json).versione -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
   Esito "segno del vecchio MSI rispettato: disinstallando RustDesk si toglie" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Esito "RustDesk tolto" (-not (Test-Path $rd))
 }
