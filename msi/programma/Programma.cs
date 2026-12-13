@@ -516,7 +516,9 @@ namespace Fastmedia
                 righe.Add("del \"%~f0\"");
                 File.WriteAllText(file, string.Join("\r\n", righe) + "\r\n");
                 var st = Path.Combine(Sis.Windows, "System32", "schtasks.exe");
-                Sis.Leggi(st, "/Create /TN \"" + AttivitaTogli + "\" /TR \"" + file + "\" /SC ONCE /ST 00:00 /RU SYSTEM /RL HIGHEST /F");
+                // ad ogni avvio di Windows, non «una volta alle 00:00»: se il PC si spegne prima che abbia finito, riparte al riavvio
+                // (e si cancella da sola alla fine). Con ONCE e un'ora passata non sarebbe piu' partita: attivita' e RustDesk per sempre
+                Sis.Leggi(st, "/Create /TN \"" + AttivitaTogli + "\" /TR \"" + file + "\" /SC ONSTART /RU SYSTEM /RL HIGHEST /F");
                 Sis.Leggi(st, "/Run /TN \"" + AttivitaTogli + "\"");
                 Sis.Scrivi("RustDesk (installato col suo MSI) fermo e disattivato: lo toglie l'attivita' \"" + AttivitaTogli + "\" appena finisce questo MSI");
             }
