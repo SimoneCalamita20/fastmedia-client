@@ -161,6 +161,10 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   $t0 = Get-Date; $u = Msi "/i `"$f`""; $sec = [int]((Get-Date) - $t0).TotalSeconds
   Esito "passaggio a FastmediaAssistenza: uscita 0, in meno di 2 minuti ($sec s)" ($u -eq 0 -and $sec -lt 120) "$u, $sec s"
+  $att = Get-ScheduledTask -TaskName "Fastmedia Assistenza - togli RustDesk" -EA SilentlyContinue
+  Write-Host "  attivita' subito dopo l'MSI: $(if ($att) { "c'e' (batteria: $($att.Settings.DisallowStartIfOnBatteries)/$($att.Settings.StopIfGoingOnBatteries), $($att.Principal.UserId), $($att.Triggers.CimClass.CimClassName))" } else { "gia' finita" })"
+  Esito "attivita' (se c'e' ancora) anche a batteria, ad ogni avvio, come SYSTEM" (-not $att -or (-not $att.Settings.DisallowStartIfOnBatteries -and -not $att.Settings.StopIfGoingOnBatteries -and $att.Principal.UserId -match 'SYSTEM|S-1-5-18' -and @($att.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }).Count -eq 1)) $(if ($att) { "c'e': $($att.Settings.DisallowStartIfOnBatteries) $($att.Settings.StopIfGoingOnBatteries) $($att.Principal.UserId) $($att.Triggers.CimClass.CimClassName)" } else { "gia' finita" })
+  Esito "file XML dell'attivita' cancellato" (-not (Test-Path "$env:ProgramData\Fastmedia\togli-rustdesk.xml"))
   Esito "stesso ID ($id), FastmediaAssistenza acceso e collegato" ((Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
   for ($i = 0; $i -lt 60 -and (@(& $rdMsi).Count -or (Test-Path $rd)); $i++) { Start-Sleep 10 }
   Esito "dopo la fine dell'MSI RustDesk sparisce da solo (programma, servizio, voce in App installate)" (-not @(& $rdMsi).Count -and -not (Test-Path $rd) -and -not (Servizio RustDesk)) "$(@(& $rdMsi).Count) $(Test-Path $rd) $(Servizio RustDesk)"

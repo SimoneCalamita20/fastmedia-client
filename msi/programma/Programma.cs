@@ -517,8 +517,20 @@ namespace Fastmedia
                 File.WriteAllText(file, string.Join("\r\n", righe) + "\r\n");
                 var st = Path.Combine(Sis.Windows, "System32", "schtasks.exe");
                 // ad ogni avvio di Windows, non «una volta alle 00:00»: se il PC si spegne prima che abbia finito, riparte al riavvio
-                // (e si cancella da sola alla fine). Con ONCE e un'ora passata non sarebbe piu' partita: attivita' e RustDesk per sempre
-                Sis.Leggi(st, "/Create /TN \"" + AttivitaTogli + "\" /TR \"" + file + "\" /SC ONSTART /RU SYSTEM /RL HIGHEST /F");
+                // (e si cancella da sola alla fine). Con un file XML e non con le opzioni di schtasks, che lascerebbe «solo con
+                // l'alimentazione» e «ferma se passa a batteria»: su un portatile a batteria RustDesk non si sarebbe mai tolto
+                var xml = Path.Combine(Sis.Stato, "togli-rustdesk.xml");
+                File.WriteAllText(xml, "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
+                    "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
+                    "  <Triggers><BootTrigger><Enabled>true</Enabled></BootTrigger></Triggers>\r\n" +
+                    "  <Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n" +
+                    "  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
+                    "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT1H</ExecutionTimeLimit>" +
+                    "<Enabled>true</Enabled></Settings>\r\n" +
+                    "  <Actions Context=\"Author\"><Exec><Command>" + System.Security.SecurityElement.Escape(file) + "</Command></Exec></Actions>\r\n" +
+                    "</Task>\r\n", Encoding.Unicode);   // UTF-16 con BOM, come dice la prima riga
+                try { Sis.Leggi(st, "/Create /TN \"" + AttivitaTogli + "\" /XML \"" + xml + "\" /F"); }
+                finally { try { File.Delete(xml); } catch (Exception) { } }
                 Sis.Leggi(st, "/Run /TN \"" + AttivitaTogli + "\"");
                 Sis.Scrivi("RustDesk (installato col suo MSI) fermo e disattivato: lo toglie l'attivita' \"" + AttivitaTogli + "\" appena finisce questo MSI");
             }
