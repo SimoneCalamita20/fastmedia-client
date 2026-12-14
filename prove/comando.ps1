@@ -230,9 +230,14 @@ if ($env:CASO -like "msi-*") {
   $dir = Join-Path $env:TEMP "msi59"; New-Item -ItemType Directory -Force $dir | Out-Null
   Copy-Item prove/comando-msi-installa.ps1 (Join-Path $dir "installa.ps1"); Copy-Item prove/comando-msi-disinstalla.ps1 (Join-Path $dir "disinstalla.ps1")
   Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/v1.5.5-fm4/FastmediaAssistenza.exe" -OutFile (Join-Path $dir "FastmediaAssistenza.exe") -UseBasicParsing
+  # lavoro 81: la cartella dell'MSI di prima («Fastmedia Assistenza») si toglie solo se vuota; con un file dentro resta
+  $fmV = "$env:ProgramFiles\Fastmedia Assistenza"; if ($env:CASO -in "msi-nuovo", "msi-migrazione") { New-Item -ItemType Directory -Force $fmV | Out-Null }
+  if ($env:CASO -eq "msi-nuovo") { Set-Content "$fmV\altro.txt" "di qualcun altro" }
   Write-Host "===== installa.ps1 dell'MSI ====="
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir "installa.ps1")
   Esito "installa.ps1: uscita 0" ($LASTEXITCODE -eq 0) $LASTEXITCODE
+  if ($env:CASO -eq "msi-nuovo") { Esito "lavoro 81: cartella «Fastmedia Assistenza» con un file dentro: lasciata" (Test-Path "$fmV\altro.txt"); Remove-Item $fmV -Recurse -Force }
+  if ($env:CASO -eq "msi-migrazione") { Esito "lavoro 81: cartella «Fastmedia Assistenza» vuota: tolta" (-not (Test-Path $fmV)) }
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  | $_" }
   Write-Host "================================="
 } else {
