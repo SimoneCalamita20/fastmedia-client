@@ -1,4 +1,4 @@
-# GENERATO dalla console (master/app/giro_pc.py, GIRO_PS, commit 20cd61f del ramo lavoro-83 di fastmedia-assistenza-remota) con
+# GENERATO dalla console (master/app/giro_pc.py, GIRO_PS, commit 778042b del ramo lavoro-83 di fastmedia-assistenza-remota) con
 # __MASTER__ = http://127.0.0.1:8800 (console finta delle prove) e __SEDE_ID__ = 1. Non modificare a mano: rigenerare.
 # Fastmedia Assistenza Remota - controllo giornaliero del PC (lavoro 09). Gira come SYSTEM (Utilita' di pianificazione).
 # Manda alla console i dati del PC. Se un amministratore ha deciso una versione nuova di RustDesk, la installa:
@@ -129,7 +129,7 @@ if ($conMarchio) {
   $prima = VersioneRel $relFm
   # mai indietro: con la release installata nota si confronta tutto; se non e' nota, solo se RustDesk dentro e' piu' nuovo
   if ($prima) { if ($nuova -le $prima) { Scrivi "release $rel non piu' nuova di $($relFm): niente"; return } }
-  elseif (-not $verRD -or [version]$base -le [version]$verRD) { Scrivi "release $rel: quella installata non e' nota e RustDesk dentro ($verRD) non e' piu' vecchio: niente"; return }
+  elseif (-not $verRD -or [version]$base -le [version]$verRD) { Scrivi "release $($rel): quella installata non e' nota e RustDesk dentro ($verRD) non e' piu' vecchio: niente"; return }
   try {
   $conn = @(Get-CimInstance Win32_Process -Filter "Name='FastmediaAssistenza.exe'" -ErrorAction SilentlyContinue | Where-Object { "$($_.CommandLine)" -match '--(cm|connect|file-transfer|port-forward|rdp|view-camera|terminal)\b' })
   if ($conn.Count) { EsitoFm 'rimandato' 'collegamento in corso'; return }
