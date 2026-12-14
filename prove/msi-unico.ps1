@@ -68,6 +68,37 @@ Risposte $si
 $console = Start-Process python -ArgumentList "prove/console-msi.py" -PassThru -NoNewWindow; Start-Sleep 3
 $a = "Fastmedia-Assistenza-Sede-A-licensed-$($n.interna)"
 
+# --- lavoro 83: controllo giornaliero che aggiorna FastmediaAssistenza ---------------------------------------------------
+$TASK = 'Fastmedia Assistenza - controllo giornaliero'; $giroDir = Split-Path $segreto; $giroLog = "$giroDir\giro.log"
+$fmCfg = "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config"
+$FM4_SHA = $pacchetti.marchio.sha256
+# impronte di librustdesk.dll nelle release: fm3 su RustDesk 1.5.3, fm4 su 1.5.5 (come prove/comando.ps1)
+$DLL_FM3 = "9bb6292f68970923c49b56d9c59d6fc078b13c0c76d42bca0c09f55ea3a22c9f"; $DLL_FM4 = "68f77a8355fe12abd54264f69a997408b52a20d6b30d5738f91353869794b583"
+function Dll-Fm { $d = Join-Path (Split-Path $fm) "librustdesk.dll"; if (Test-Path $d) { (Get-FileHash $d -Algorithm SHA256).Hash.ToLower() } else { "" } }
+function Segno { "$(Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt" -EA SilentlyContinue)".Trim() }
+function Toml($file, $chiave) { $t = Get-Content -Raw "$fmCfg\$file" -EA SilentlyContinue; [regex]::Match("$t", "(?m)^\s*$chiave\s*=\s*'([^']*)'").Groups[1].Value }
+# accesso diretto: la password permanente (cifrata) e il modo di verifica nella configurazione del servizio
+function Accesso-Fm { "$(Toml 'FastmediaAssistenza.toml' 'password')|$(Toml 'FastmediaAssistenza2.toml' 'verification-method')|$(Toml 'FastmediaAssistenza2.toml' 'approve-mode')" }
+function Server-Fm { "$(Toml 'FastmediaAssistenza2.toml' 'custom-rendezvous-server')|$(Toml 'FastmediaAssistenza2.toml' 'api-server')|$(Chiave FastmediaAssistenza)" }
+function Orma-Fm { $i = Get-Item $fm -EA SilentlyContinue; if ($i) { "$($i.LastWriteTimeUtc.Ticks)/$($i.Length)" } else { "" } }
+function Ver-Fm { "$((Get-Item $fm -EA SilentlyContinue).VersionInfo.ProductVersion)" }
+function Scaricati { @(Get-Content scaricati.txt -EA SilentlyContinue | Where-Object { $_ -like '/rel/*' }) }
+function Aspetta-Giro {
+  for ($i = 0; $i -lt 400; $i++) { if ((Get-ScheduledTask -TaskName $TASK -EA SilentlyContinue).State -ne 'Running') { break }; Start-Sleep 3 }
+}
+function Lancia-Giro {
+  # lancia l'attivita' come farebbe Windows ogni giorno (SYSTEM) e aspetta che finisca; mostra le righe nuove del registro
+  Aspetta-Giro
+  $righe = @(Get-Content $giroLog -EA SilentlyContinue).Count; $t0 = Get-Date
+  Start-ScheduledTask -TaskName $TASK; Start-Sleep 5
+  Aspetta-Giro
+  $ti = Get-ScheduledTaskInfo -TaskName $TASK
+  Write-Host "  giro: risultato $($ti.LastTaskResult), $([int]((Get-Date) - $t0).TotalSeconds) secondi"
+  @(Get-Content $giroLog -EA SilentlyContinue | Select-Object -Skip $righe) | ForEach-Object { Write-Host "  giro.log | $_" }
+}
+function Esiti-Giro { @(Ricevuti giro | Where-Object { $_.esito }) }
+function Risposta-Giro($marchio) { $x = $si.Clone(); $x["giro"] = @{ ok = $true; marchio = $marchio }; Risposte $x }
+function Senza-Resti { -not @(Get-ChildItem "$giroDir\aggiornamento" -Filter '*.exe' -EA SilentlyContinue).Count }
 switch ($env:CASO) {
 "nuovo" {
   # il primo scaricamento, rinominato dal browser perche' ce n'era gia' uno
@@ -483,6 +514,101 @@ switch ($env:CASO) {
   Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 90 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
   Esito "niente resti: FastmediaAssistenza, cartelle dell'MSI (la vecchia al piu' da togliere al riavvio), voce in App installate" (-not (Test-Path $fm) -and -not (Test-Path $cartella) -and (Vecchia-Sparita) -and -not @(Prodotti).Count) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
+}
+"giro-marchio" {
+  # lavoro 83: PC con FastmediaAssistenza fm4 messo dall'MSI 3.0.7 (build di prova, console finta) col controllo giornaliero.
+  # La release «piu' nuova» di prova (v1.5.5-fm5) e' un file locale del runner: sono i byte di fm4, serviti dalla console
+  # finta. Nella copia di giro.ps1 di questo caso cambia SOLO l'indirizzo delle release (nessuna release vera toccata).
+  $g = [IO.File]::ReadAllText("$PWD\prove\giro.ps1").Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$rel/', 'http://127.0.0.1:8800/rel/$rel/')
+  Esito "copia di prova di giro.ps1: cambiato solo l'indirizzo delle release" ($g.Contains('http://127.0.0.1:8800/rel/$rel/FastmediaAssistenza.exe') -and -not $g.Contains('fastmedia-client/releases') -and $g.Length -gt 15000)
+  $src = "msi/programmi/FastmediaAssistenza.exe"
+  if (-not (Test-Path $src)) { $src = "$env:TEMP\fm4.exe"; Invoke-WebRequest $pacchetti.marchio.da -OutFile $src -UseBasicParsing }
+  New-Item -ItemType Directory -Force rel-prova | Out-Null
+  foreach ($r in "v1.5.5-fm5", "v1.5.5-fm3") { Copy-Item $src "rel-prova\$r.exe" -Force }
+  Esito "release di prova pronte (byte di fm4, impronta $($FM4_SHA.Substring(0, 8)))" ((Get-FileHash "rel-prova\v1.5.5-fm5.exe" -Algorithm SHA256).Hash.ToLower() -eq $FM4_SHA)
+  $x = $si.Clone(); $x["registra"] = @{ ok = $true; segreto = "segretofintodiprova12345"; giro = $true; giro_script = $g }; Risposte $x
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
+  Esito "MSI 3.0.7 col logo e il controllo giornaliero: uscita 0" ((Msi "/i `"$f`"") -eq 0 -and (Giro-Info) -match 'giro\.ps1') (Giro-Info)
+  Aspetta-Giro   # il primo giro lo lancia l'MSI
+  for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
+  $id = Id $fm; $srv = Server-Fm; $acc = Accesso-Fm; $orma = Orma-Fm
+  Write-Host "  prima: ID $id, server $srv, versione $(Ver-Fm), segno $(Segno), orma $orma"
+  Esito "fm4 installato col segno $($pacchetti.marchio.release), registrato con la password" ($id.Length -ge 8 -and (Segno) -eq $pacchetti.marchio.release -and (Dll-Fm) -eq $DLL_FM4 -and (Accesso-Fm).Length -gt 20 -and @(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id) $acc
+  $r = @(Ricevuti giro)
+  Esito "primo giro dell'MSI: manda programma FastmediaAssistenza e release" ($r.Count -ge 1 -and $r[-1].programma -eq 'FastmediaAssistenza' -and $r[-1].release -eq $pacchetti.marchio.release -and $r[-1].id -eq $id -and $r[-1].sistema -eq 'windows') "$($r.Count) $($r[-1].programma) $($r[-1].release)"
+
+  Write-Host "----- impronta sbagliata -----"
+  Risposta-Giro @{ release = "v1.5.5-fm5"; sha256 = ("0" * 64) }; Lancia-Giro
+  $e = @(Esiti-Giro)
+  Esito "impronta sbagliata: scaricato ma niente installato, segnalato alla console" ((Scaricati) -contains '/rel/v1.5.5-fm5/FastmediaAssistenza.exe' -and $e.Count -eq 1 -and $e[0].esito.stato -eq 'errore' -and $e[0].esito.dettaglio -match 'impronta' -and $e[0].esito.versione -eq 'v1.5.5-fm5' -and $e[0].programma -eq 'FastmediaAssistenza') ($e | ConvertTo-Json -Compress -Depth 3)
+  Esito "impronta sbagliata: programma uguale (file, segno, ID, server, accesso), file scaricato tolto" ((Orma-Fm) -eq $orma -and (Segno) -eq $pacchetti.marchio.release -and (Id $fm) -eq $id -and (Server-Fm) -eq $srv -and (Accesso-Fm) -eq $acc -and (Senza-Resti) -and (Servizio FastmediaAssistenza) -eq "Running") "$(Orma-Fm) $(Segno)"
+
+  Write-Host "----- release piu' vecchia (mai indietro) -----"
+  $nS = @(Scaricati).Count; $nE = @(Esiti-Giro).Count
+  Risposta-Giro @{ release = "v1.5.5-fm3"; sha256 = $FM4_SHA }; Lancia-Giro
+  Esito "release piu' vecchia di quella installata: niente scaricato, niente installato" (@(Scaricati).Count -eq $nS -and @(Esiti-Giro).Count -eq $nE -and (Orma-Fm) -eq $orma -and (Segno) -eq $pacchetti.marchio.release -and (Select-String -Path $giroLog -SimpleMatch "release v1.5.5-fm3 non piu' nuova" -Quiet))
+
+  Write-Host "----- release storpiata -----"
+  Risposta-Giro @{ release = "v1.5.5-fm5`"; calc; `""; sha256 = $FM4_SHA }; Lancia-Giro
+  $e = @(Esiti-Giro)
+  Esito "release storpiata: niente scaricato, errore «release non valida» senza ripeterla" (@(Scaricati).Count -eq $nS -and $e.Count -eq $nE + 1 -and $e[-1].esito.dettaglio -eq 'release non valida' -and $e[-1].esito.versione -eq '' -and (Orma-Fm) -eq $orma) ($e[-1] | ConvertTo-Json -Compress -Depth 3)
+
+  Write-Host "----- release piu' nuova con l'impronta giusta -----"
+  Risposta-Giro @{ release = "v1.5.5-fm5"; sha256 = $FM4_SHA }; Lancia-Giro
+  for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
+  $e = @(Esiti-Giro)
+  Write-Host "  dopo: ID $(Id $fm), server $(Server-Fm), versione $(Ver-Fm), segno $(Segno), orma $(Orma-Fm)"
+  Esito "aggiornato: esito «ok» alla console con la release nuova" ($e.Count -eq $nE + 2 -and $e[-1].esito.stato -eq 'ok' -and $e[-1].esito.versione -eq 'v1.5.5-fm5' -and $e[-1].release -eq 'v1.5.5-fm5') ($e[-1] | ConvertTo-Json -Compress -Depth 3)
+  Esito "aggiornato: programma reinstallato, segno v1.5.5-fm5, file scaricato tolto" ((Orma-Fm) -ne $orma -and (Segno) -eq 'v1.5.5-fm5' -and (Ver-Fm) -like "1.5.5*" -and (Senza-Resti)) "$(Orma-Fm) $(Segno)"
+  Esito "aggiornato: stesso ID ($id), stesso server, stessa password e stesso modo di accesso, acceso" ((Id $fm) -eq $id -and (Server-Fm) -eq $srv -and (Accesso-Fm) -eq $acc -and (Servizio FastmediaAssistenza) -eq "Running") "$(Id $fm) | $(Server-Fm) | $(Accesso-Fm)"
+  Esito "aggiornato: nessun RustDesk, un solo collegamento" (-not (Test-Path $rd) -and (Uno-Solo $fm)) (Testo-Collegamenti)
+
+  Write-Host "----- il giorno dopo: stessa release -----"
+  $nS = @(Scaricati).Count; $nE = @(Esiti-Giro).Count; $orma = Orma-Fm
+  Lancia-Giro
+  $r = @(Ricevuti giro)
+  Esito "giorno dopo: manda la release nuova, niente di nuovo da installare" ($r[-1].release -eq 'v1.5.5-fm5' -and @(Scaricati).Count -eq $nS -and @(Esiti-Giro).Count -eq $nE -and (Orma-Fm) -eq $orma)
+}
+"giro-fm3-fm4" {
+  # lavoro 83: cambio vero di programma. FastmediaAssistenza fm3 (RustDesk 1.5.3) messo dall'MSI 3.0.5 pubblicato, giro.ps1
+  # generato dalla console SENZA modifiche (scarica dalla release vera v1.5.5-fm4), lanciato come SYSTEM come fa l'MSI
+  $v = "$env:TEMP\Fastmedia-Assistenza-marchio-3.0.5.msi"
+  Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.5/Fastmedia-Assistenza-marchio.msi" -OutFile $v -UseBasicParsing
+  Esito "MSI 3.0.5 pubblicato (impronta)" ((Get-FileHash $v -Algorithm SHA256).Hash -eq "ACAB8BA1BBB50670F09FF2BFF7A125A8A499AF6EBA4C1B3C7F7506188A8851B5")
+  Esito "3.0.5 installato: FastmediaAssistenza fm3" ((Msi "/i `"$v`" GENERICO=1") -eq 0 -and (Segno) -eq "v1.5.3-fm3" -and (Dll-Fm) -eq $DLL_FM3)
+  for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
+  # accesso diretto come lo mette il comando: password permanente (il servizio la salva cifrata)
+  & $fm --password "ProvaLavoro83-abcdefgh" | Out-Null; Start-Sleep 5
+  $id = Id $fm; $srv = Server-Fm; $acc = Accesso-Fm
+  Write-Host "  prima: ID $id, server $srv, versione $(Ver-Fm), segno $(Segno), accesso $acc"
+  Esito "fm3 acceso con la password permanente (ID $id)" ($id.Length -ge 8 -and (Ver-Fm) -like "1.5.3*" -and (Toml 'FastmediaAssistenza.toml' 'password').Length -gt 10) $acc
+  New-Item -ItemType Directory -Force $giroDir | Out-Null
+  [IO.File]::WriteAllText("$giroDir\giro.ps1", [IO.File]::ReadAllText("$PWD\prove\giro.ps1"), (New-Object Text.UTF8Encoding $true))
+  Set-Content "$giroDir\pc-segreto.txt" "segretofintodiprova12345" -NoNewline; Set-Content "$giroDir\pc-id.txt" $id -NoNewline
+  $az = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$giroDir\giro.ps1`""
+  Register-ScheduledTask -TaskName $TASK -Action $az -User SYSTEM -RunLevel Highest -Force | Out-Null
+  Esito "giro.ps1 generato dalla console, senza modifiche (indirizzo vero delle release)" ((Get-Content -Raw "$giroDir\giro.ps1").Contains('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$rel/FastmediaAssistenza.exe'))
+  Risposta-Giro @{ release = $pacchetti.marchio.release; sha256 = $FM4_SHA }; Lancia-Giro
+  for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
+  $e = @(Esiti-Giro); $r = @(Ricevuti giro)
+  Write-Host "  dopo: ID $(Id $fm), server $(Server-Fm), versione $(Ver-Fm), segno $(Segno), accesso $(Accesso-Fm)"
+  Esito "prima chiamata: programma FastmediaAssistenza, release v1.5.3-fm3, versione 1.5.3" ($r.Count -ge 1 -and $r[0].programma -eq 'FastmediaAssistenza' -and $r[0].release -eq 'v1.5.3-fm3' -and $r[0].versione -like '1.5.3*')
+  Esito "aggiornato a $($pacchetti.marchio.release): esito «ok» da v1.5.3-fm3" ($e.Count -eq 1 -and $e[0].esito.stato -eq 'ok' -and $e[0].esito.versione -eq $pacchetti.marchio.release -and $e[0].esito.dettaglio -eq 'da v1.5.3-fm3') ($e | ConvertTo-Json -Compress -Depth 3)
+  Esito "programma davvero cambiato: librustdesk.dll di fm4, RustDesk 1.5.5 dentro, segno nuovo" ((Dll-Fm) -eq $DLL_FM4 -and (Ver-Fm) -like "1.5.5*" -and (Segno) -eq $pacchetti.marchio.release) "$(Dll-Fm) $(Ver-Fm) $(Segno)"
+  Esito "stesso ID, stesso server, stessa password e stesso modo di accesso, acceso" ((Id $fm) -eq $id -and (Server-Fm) -eq $srv -and (Accesso-Fm) -eq $acc -and (Servizio FastmediaAssistenza) -eq "Running") "$(Id $fm) | $(Server-Fm) | $(Accesso-Fm)"
+  Esito "file scaricato tolto, nessun RustDesk" ((Senza-Resti) -and -not (Test-Path $rd))
+}
+"giro-rustdesk" {
+  # lavoro 83: PC con RustDesk (MSI dei clienti) e il controllo giornaliero. Anche se la console mandasse una release del
+  # programma col logo, il PC resta su RustDesk (il passaggio lo fanno solo comando e MSI, Decisione 71)
+  $x = $si.Clone(); $x["registra"] = @{ ok = $true; segreto = "segretofintodiprova12345"; giro = $true; giro_script = [IO.File]::ReadAllText("$PWD\prove\giro.ps1") }; Risposte $x
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "MSI 3.0.7 dei clienti (RustDesk) col controllo giornaliero: uscita 0" ((Msi "/i `"$f`"") -eq 0 -and (Test-Path $rd) -and (Giro-Info) -match 'giro\.ps1')
+  Aspetta-Giro; $id = Id $rd
+  Risposta-Giro @{ release = $pacchetti.marchio.release; sha256 = $FM4_SHA }; Lancia-Giro
+  $r = @(Ricevuti giro)
+  Esito "manda programma RustDesk, senza release" ($r.Count -ge 2 -and $r[-1].programma -eq 'RustDesk' -and -not $r[-1].release -and $r[-1].id -eq $id) "$($r[-1].programma) $($r[-1].release)"
+  Esito "resta RustDesk: niente scaricato, niente FastmediaAssistenza, nessun esito" (-not (Test-Path $fm) -and -not (Get-Service FastmediaAssistenza -EA SilentlyContinue) -and -not @(Esiti-Giro).Count -and (Id $rd) -eq $id -and (Servizio RustDesk) -eq "Running" -and (Select-String -Path $giroLog -SimpleMatch "dati mandati (RustDesk" -Quiet))
 }
 default { throw "caso sconosciuto" }
 }
