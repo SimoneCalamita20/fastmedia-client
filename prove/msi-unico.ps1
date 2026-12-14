@@ -38,7 +38,8 @@ function Al-Riavvio($d) {
   $riga = "$(cmd.exe /d /c "reg query `"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager`" /v PendingFileRenameOperations 2>nul" | Select-String 'REG_MULTI_SZ')"
   $global:LASTEXITCODE = 0
   $op = @(($riga -replace '^.*REG_MULTI_SZ\s+', '') -split '\\0')
-  for ($i = 0; $i -lt $op.Count - 1; $i++) { if ($op[$i] -match ('^(\*\d+)?' + [regex]::Escape("\??\$d") + '$') -and $op[$i + 1] -eq "") { return $true } }
+  # cancellazione = percorso seguito da una stringa vuota; se e' l'ultima operazione reg.exe non mostra la stringa vuota finale
+  for ($i = 0; $i -lt $op.Count; $i++) { if ($op[$i] -match ('^(\*\d+)?' + [regex]::Escape("\??\$d") + '$') -and ($i -eq $op.Count - 1 -or $op[$i + 1] -eq "")) { return $true } }
   Write-Host "  operazioni al riavvio: [$(@($op | Where-Object { $_ -match 'Fastmedia' }) -join ' | ')]"
   $false
 }
