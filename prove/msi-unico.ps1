@@ -39,6 +39,7 @@ function Diagnosi-Vecchia {
     if (-not (Test-Path "$env:TEMP\handle\handle64.exe")) { Invoke-WebRequest https://download.sysinternals.com/files/Handle.zip -OutFile "$env:TEMP\handle.zip" -UseBasicParsing; Expand-Archive "$env:TEMP\handle.zip" "$env:TEMP\handle" -Force }
     & "$env:TEMP\handle\handle64.exe" -accepteula -nobanner "Fastmedia Assistenza" 2>&1 | ForEach-Object { Write-Host "  handle | $_" }
   } catch { Write-Host "  handle non disponibile: $_" }
+  $global:LASTEXITCODE = 0   # handle64 esce con 1 se non trova niente: non deve diventare l'esito della prova
   Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)" -match 'rustdesk|FastmediaAssistenza|Fastmedia' } | ForEach-Object { Write-Host "  processo | $($_.ProcessId) padre $($_.ParentProcessId) $($_.CommandLine)" }
 }
 function Togli-Vecchia-Prova { try { Remove-Item $vecchia -Force -EA Stop; Write-Host "  cartella vecchia (vuota) tolta a mano: si puo'" } catch { Write-Host "  cartella vecchia non tolta a mano: $($_.Exception.Message)" } }
