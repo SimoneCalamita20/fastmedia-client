@@ -114,6 +114,9 @@ namespace Fastmedia
         private static int Main(string[] a)
         {
             var verbo = a.Length > 0 ? a[0] : "";
+            // 3.0.7 (lavoro 81): l'MSI ci lancia con la sua cartella come cartella di lavoro e i programmi che lanciamo la
+            // erediterebbero (il «--tray» la tiene in uso per sempre): si lavora da System32
+            try { Environment.CurrentDirectory = Sis.CartellaDiLavoro; } catch (Exception) { }
             try
             {
                 arg = LeggiArgomenti(verbo, a);
@@ -130,7 +133,7 @@ namespace Fastmedia
             {
                 switch (verbo)
                 {
-                    case "installa": Installa(); return 0;
+                    case "installa": Installa(); TogliCartellaVecchia(); return 0;
                     case "disinstalla": Disinstalla(); return 0;
 #if PROVE
                     case "leggi-nome":   // per le prove: legge il nome e scrive quello che ha capito, senza toccare il PC
@@ -634,6 +637,32 @@ namespace Fastmedia
         private static void TogliAttivita()
         {
             Sis.Leggi(Path.Combine(Sis.Windows, @"System32\schtasks.exe"), "/Delete /F /TN \"" + AttivitaGiro + "\"");
+        }
+
+        // ---------------------------------------------------------------- cartella dell'MSI fino alla 3.0.6 (lavoro 81)
+        private static readonly string CartellaVecchia = Path.Combine(Sis.Programmi, "Fastmedia Assistenza");
+
+        /// <summary>Fino alla 3.0.6 i file dell'MSI stavano in «Fastmedia Assistenza». Aggiornando, Windows Installer toglie i file
+        /// ma non la cartella se un programma la tiene come cartella di lavoro (il «--tray» avviato dall'installazione di allora).
+        /// Si toglie qui se e' vuota; se e' in uso la toglie Windows al prossimo riavvio. Una cartella con qualcosa dentro, un
+        /// collegamento a un'altra cartella o quella da cui stiamo girando non si toccano mai.</summary>
+        private static void TogliCartellaVecchia()
+        {
+            try
+            {
+                var qui = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                if (!Directory.Exists(CartellaVecchia) || string.Equals(qui, CartellaVecchia, StringComparison.OrdinalIgnoreCase)) return;
+                if ((new DirectoryInfo(CartellaVecchia).Attributes & FileAttributes.ReparsePoint) != 0) { Sis.Scrivi("Cartella vecchia " + CartellaVecchia + ": e' un collegamento, la lascio"); return; }
+                if (Directory.EnumerateFileSystemEntries(CartellaVecchia).Any()) { Sis.Scrivi("Cartella vecchia " + CartellaVecchia + ": non e' vuota, la lascio"); return; }
+                try { Directory.Delete(CartellaVecchia, false); Sis.Scrivi("Tolta la cartella vecchia (vuota) " + CartellaVecchia); }
+                catch (Exception e)
+                {
+                    if (Directory.Exists(CartellaVecchia) && !Directory.EnumerateFileSystemEntries(CartellaVecchia).Any() && Sis.TogliAlRiavvio(CartellaVecchia))
+                        Sis.Scrivi("Cartella vecchia " + CartellaVecchia + " in uso (" + e.Message + "): Windows la toglie al prossimo riavvio");
+                    else Sis.Scrivi("Cartella vecchia " + CartellaVecchia + " non tolta: " + e.Message);
+                }
+            }
+            catch (Exception e) { Sis.Scrivi("Cartella vecchia non controllata: " + e.Message); }
         }
 
         // ---------------------------------------------------------------- collegamenti (Decisione 59)

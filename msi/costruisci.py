@@ -25,8 +25,10 @@ PROVE = os.environ.get("FM_PROVE") == "1"   # build di prova (con la console fin
 PAROLE_DI_PROVA = ["FMCONSOLE", "--console", r"127\.0\.0\.1", "FASTMEDIA_PROVE_CONSOLE_LOCALE"]
 # 3.0.7 (lavoro 81): cartella dei file dell'MSI in Program Files. Prima era «Fastmedia Assistenza», quasi uguale a quella del
 # programma (FastmediaAssistenza, che non cambia). Comincia con «Fastmedia» per l'esclusione degli antivirus (Fastmedia*).
-# Aggiornando da una versione di prima la cartella vecchia la toglie Windows Installer col pacchetto vecchio: dopo
-# l'installazione nessuno la usa (l'attivita' del controllo giornaliero lancia giro.ps1 nella cartella di SYSTEM).
+# Aggiornando da una versione di prima Windows Installer toglie i file della cartella vecchia ma non sempre la cartella: il
+# «--tray» avviato dall'installazione di allora la tiene come cartella di lavoro. La toglie FastmediaInstalla.exe se e' vuota
+# (in uso: al prossimo riavvio), e dalla 3.0.7 quello che lancia lavora da System32. Dopo l'installazione nessuno usa la
+# cartella dell'MSI (l'attivita' del controllo giornaliero lancia giro.ps1 nella cartella di SYSTEM).
 CARTELLA = "Fastmedia Installazione"
 # Testo del blocco FmSoloAdmin (Decisione 91): le due strade per chi e' amministratore. Solo ASCII, niente apostrofi (la riga
 # dell'MSI e' fra apici) e al massimo 255 caratteri (colonna Target della tabella CustomAction).
