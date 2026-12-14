@@ -98,6 +98,9 @@ function Fm-Fine {
 $log = Join-Path $env:windir "Temp\fastmedia-rustdesk.log"
 if ((Test-Path -LiteralPath $log) -and -not (Fm-Fidato $log)) { try { [IO.File]::Delete($log) } catch {} }
 function Scrivi($t) { $r = "$(Get-Date -Format s) [msi] $t"; try { Add-Content -LiteralPath $log -Value $r } catch {} }
+# lavoro 81: i programmi lanciati da qui non lavorano nella cartella dell'MSI (il «--tray» la terrebbe in uso e aggiornando
+# Windows Installer non la potrebbe togliere)
+try { Set-Location -LiteralPath (Join-Path $env:windir "System32"); [Environment]::CurrentDirectory = (Join-Path $env:windir "System32") } catch {}
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 $ver = "1.5.5"
 $setup = Join-Path $PSScriptRoot "FastmediaAssistenza.exe"
@@ -447,6 +450,11 @@ try {
     [IO.File]::WriteAllText((Join-Path $fmMenu "Fastmedia Hub.url"), $fmT)
   }
 } catch { Scrivi "collegamenti Fastmedia non creati: $($_.Exception.Message)" }
+# lavoro 81: la cartella dell'MSI fino ad allora («Fastmedia Assistenza») si toglie solo se e' vuota e non e' questa
+$fmVecchia = Join-Path $env:ProgramFiles "Fastmedia Assistenza"
+if ((Test-Path -LiteralPath $fmVecchia -PathType Container) -and $PSScriptRoot -ne $fmVecchia -and -not ((Get-Item -LiteralPath $fmVecchia -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not @(Get-ChildItem -LiteralPath $fmVecchia -Force -ErrorAction SilentlyContinue).Count) {
+  try { [IO.Directory]::Delete($fmVecchia, $false); Scrivi "tolta la cartella vecchia (vuota) $fmVecchia" } catch { Scrivi "cartella vecchia $fmVecchia non tolta: $($_.Exception.Message)" }
+}
 $id = ((& $exe --get-id | Out-String).Trim()) -replace '[^0-9]', ''
 Scrivi "Fatto. ID di questo computer: $id"
 exit 0

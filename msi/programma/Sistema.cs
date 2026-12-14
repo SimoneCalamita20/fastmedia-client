@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -232,9 +233,24 @@ namespace Fastmedia
         }
 
         // ---------------------------------------------------------------- processi
+        /// <summary>3.0.7 (lavoro 81): cartella di lavoro di tutto quello che lanciamo. Mai quella dei file dell'MSI: il «--tray» che
+        /// parte dall'installazione la eredita e la tiene in uso, cosi' Windows Installer non la puo' togliere aggiornando.</summary>
+        public static readonly string CartellaDiLavoro = Path.Combine(Windows, "System32");
+
         public static Process Avvia(string exe, string argomenti)
         {
-            return Process.Start(new ProcessStartInfo(exe, argomenti) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+            return Process.Start(new ProcessStartInfo(exe, argomenti) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = CartellaDiLavoro });
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool MoveFileEx(string da, string a, int modo);
+
+        /// <summary>Fa togliere a Windows al prossimo riavvio il file o la cartella (una cartella solo se allora e' vuota):
+        /// finisce in PendingFileRenameOperations. False se non si e' potuto.</summary>
+        public static bool TogliAlRiavvio(string percorso)
+        {
+            const int MOVEFILE_DELAY_UNTIL_REBOOT = 4;
+            return MoveFileEx(percorso, null, MOVEFILE_DELAY_UNTIL_REBOOT);
         }
 
         /// <summary>Lancia il programma e restituisce quello che scrive (al massimo un minuto).</summary>

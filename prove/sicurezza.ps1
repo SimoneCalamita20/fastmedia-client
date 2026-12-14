@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 $errori = @(); $giro = 0
 $log = "$env:windir\Temp\fastmedia-rustdesk.log"
 $rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"
-$exe = "$env:ProgramFiles\Fastmedia Assistenza\FastmediaInstalla.exe"
+$exe = "$env:ProgramFiles\Fastmedia Installazione\FastmediaInstalla.exe"   # 3.0.7 (lavoro 81): cartella nuova
 $stato = "$env:ProgramData\Fastmedia"
 $rel = "msi-release\Fastmedia-Assistenza.msi"   # byte da pubblicare
 $n = @{}; python prove/nomi-msi.py | ForEach-Object { $k, $v = $_ -split '=', 2; $n[$k] = $v }
@@ -119,6 +119,19 @@ Esito "il programma di SYSTEM non ha scritto niente durante i tentativi dell'ute
 Esito "riparazione, reinstallazione e cambio sede da utente normale: tutte fermate (niente come SYSTEM)" $nessunSystem "rip=$cRip rein=$cRein sede=$cSede"
 Esito "RustDesk resta collegato alla stessa sede dopo i tentativi dell'utente" ((ChiaveRd) -eq $chiavePrima) (ChiaveRd)
 Write-Host "Codici di msiexec dell'utente normale: riparazione=$cRip reinstallazione=$cRein cambio-sede=$cSede"
+# 3.0.7 (Decisione 91, lavoro 81): il messaggio del blocco spiega le due strade (App installate, PowerShell come amministratore).
+# Dalla tabella dei byte da pubblicare e dal registro della riparazione fermata (la finestra vera non si vede sul runner)
+$wi = New-Object -ComObject WindowsInstaller.Installer
+$db = $wi.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $wi, @("$PWD\$rel", 0))
+$q = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT ``Target`` FROM ``CustomAction`` WHERE ``Action`` = 'FmSoloAdmin'"))
+$q.GetType().InvokeMember("Execute", "InvokeMethod", $null, $q, $null) | Out-Null
+$r = $q.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $q, $null)
+$testoBlocco = if ($r) { $r.GetType().InvokeMember("StringData", "GetProperty", $null, $r, @(1)) } else { "" }
+$q.GetType().InvokeMember("Close", "InvokeMethod", $null, $q, $null) | Out-Null; $q = $null; $db = $null; [GC]::Collect()
+Write-Host "Testo del blocco ($($testoBlocco.Length) caratteri): $testoBlocco"
+Esito "testo del blocco: App installate e PowerShell come amministratore, al massimo 255 caratteri" ($testoBlocco -match 'App installate' -and $testoBlocco -match 'PowerShell come amministratore' -and $testoBlocco.Length -le 255) $testoBlocco
+$regRip = "$(Get-Content -Raw ("registri\{0:00}-normale.log" -f ($giro - 2)) -EA SilentlyContinue)"
+Esito "riparazione fermata: nel registro il testo nuovo intero" ($regRip.Contains($testoBlocco) -and $testoBlocco.Length -gt 100) (($regRip -split "`r?`n" | Select-String 'App installate|FmSoloAdmin' | Select-Object -First 4) -join ' / ')
 
 # === 4b) icona scaricata da un comando di prima, in una cartella coi permessi normali; poi un MSI che trova gia' il programma e
 # finisce senza rifare i collegamenti: la cartella si chiude, ma l'icona dei collegamenti che ci sono deve restare leggibile
@@ -133,7 +146,7 @@ if ($n -eq 1 -and $h[0] -ne [IntPtr]::Zero) { exit 0 } else { exit 5 }
 '@ -Encoding ASCII
 function Icona-Normale($f) { Come-Normale "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File $lav\icona.ps1 $f" 60 }
 icacls $stato /reset /T | Out-Null; Remove-Item "$stato\fastmedia.ico" -Force -EA SilentlyContinue
-[IO.File]::WriteAllBytes("$stato\fastmedia.ico", [IO.File]::ReadAllBytes("$env:ProgramFiles\Fastmedia Assistenza\fastmedia.ico"))
+[IO.File]::WriteAllBytes("$stato\fastmedia.ico", [IO.File]::ReadAllBytes("$env:ProgramFiles\Fastmedia Installazione\fastmedia.ico"))
 Esito "confronto: icona del comando di prima, si vede" ((Icona-Normale "$stato\fastmedia.ico") -eq 0)
 $cGen = MsiAdmin "/i `"$lav\rel.msi`" GENERICO=1" "generico, programma gia' presente"
 Esito "dopo un MSI che non rifa' i collegamenti l'icona si vede ancora" ($cGen -eq 0 -and (Get-Acl $stato).AreAccessRulesProtected -and (Icona-Normale "$stato\fastmedia.ico") -eq 0) $cGen
