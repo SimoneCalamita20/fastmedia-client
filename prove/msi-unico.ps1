@@ -3,7 +3,8 @@ $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 . ./prove/collegamenti.ps1
 $errori = @(); $log = "$env:windir\Temp\fastmedia-rustdesk.log"
 $rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"; $fm = "$env:ProgramFiles\FastmediaAssistenza\FastmediaAssistenza.exe"
-$cartella = "$env:ProgramFiles\Fastmedia Assistenza"; $giu = "$env:USERPROFILE\Downloads"; New-Item -ItemType Directory -Force $giu | Out-Null
+# 3.0.7 (lavoro 81): cartella dei file dell'MSI «Fastmedia Installazione»; quella delle versioni di prima non deve restare
+$cartella = "$env:ProgramFiles\Fastmedia Installazione"; $vecchia = "$env:ProgramFiles\Fastmedia Assistenza"; $giu = "$env:USERPROFILE\Downloads"; New-Item -ItemType Directory -Force $giu | Out-Null
 $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"; $segreto = "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia\pc-segreto.txt"
 $n = @{}; python prove/nomi-msi.py | ForEach-Object { $k, $v = $_ -split '=', 2; $n[$k] = $v }
 function Esito($t, $ok, $extra = "") { if ($ok) { Write-Host "PASSA    $t" } else { Write-Host "FALLISCE $t  [$extra]"; $script:errori += $t } }
@@ -22,6 +23,11 @@ function Msi($argomenti) {
   $p.ExitCode
 }
 function File-Msi($quale, $nome) { $f = Join-Path $giu $nome; Copy-Item "msi/$quale" $f -Force; $f }
+# icona dei collegamenti «Assistenza Fastmedia» (desktop e menu) e di «Fastmedia Hub»: con RustDesk stanno nella cartella dell'MSI
+function Icone { $sh = New-Object -ComObject WScript.Shell; @("$env:PUBLIC\Desktop\Assistenza Fastmedia.lnk", "$menu\Assistenza Fastmedia.lnk" | Where-Object { Test-Path $_ } | ForEach-Object { $sh.CreateShortcut($_).IconLocation }) + @(Get-Content "$menu\Fastmedia Hub.url" -EA SilentlyContinue | Select-String '^IconFile=' | ForEach-Object { "$_" }) }
+function Icone-In($d) { $i = @(Icone); $i.Count -eq 3 -and -not @($i | Where-Object { $_ -notlike "*$d\fastmedia.ico*" }).Count }
+function Giro-Info { $t = Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue; if ($t) { "$($t.Actions[0].Execute) $($t.Actions[0].Arguments)" } else { "" } }
+function Nessuna-Cartella { -not (Test-Path $cartella) -and -not (Test-Path $vecchia) }
 $pacchetti = Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json
 function RustDesk-Di-Prima($chiave, $setup = "") {
   # RustDesk ufficiale gia' sul PC: quello dell'MSI (pacchetti.json), o un altro programma di installazione ($setup)
@@ -55,6 +61,8 @@ switch ($env:CASO) {
   Esito "segreto del PC salvato" ((Get-Content -Raw $segreto) -eq "segretofintodiprova12345")
   Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu, aprono RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
   Esito "collegamento a Fastmedia Hub" ((Get-Content -Raw "$menu\Fastmedia Hub.url") -match 'URL=https://hub.fastmedia.it/')
+  Esito "3.0.7: file dell'MSI in «Fastmedia Installazione», niente «Fastmedia Assistenza»" ((Test-Path "$cartella\FastmediaInstalla.exe") -and (Test-Path "$cartella\fastmedia.ico") -and -not (Test-Path $vecchia)) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
+  Esito "3.0.7: icone dei collegamenti e di Fastmedia Hub nella cartella nuova" (Icone-In $cartella) (@(Icone) -join ' | ')
   Collegamenti-Vecchi; Metti-Altrui
   Esito "messi quelli di prima, per vedere se spariscono" (-not (Uno-Solo $rd))
   Esito "nessuno script e nessun PowerShell nell'MSI" (-not @(Get-ChildItem $cartella | Where-Object { $_.Extension -match 'ps1|cmd|bat|vbs' }).Count -and -not (Select-String -Path msi.log -Pattern 'powershell' -Quiet)) (@(Get-ChildItem $cartella | % Name) -join ', ')
@@ -72,7 +80,7 @@ switch ($env:CASO) {
   Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
   Esito "Decisione 52: RustDesk tolto (prima non c'era)" (-not (Test-Path $rd) -and -not (Servizio RustDesk))
-  Esito "tolti collegamenti, attivita', cartella e sede ricordata" (-not (Testo-Collegamenti) -and -not (Test-Path "$menu\Fastmedia Hub.url") -and -not (Test-Path $cartella) -and -not (Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
+  Esito "tolti collegamenti, attivita', cartella e sede ricordata" (-not (Testo-Collegamenti) -and -not (Test-Path "$menu\Fastmedia Hub.url") -and (Nessuna-Cartella) -and -not (Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
 }
 "altro-server" {
   $id = RustDesk-Di-Prima $n.chiaveX; Esito "RustDesk di un altro server" ((Chiave RustDesk) -eq $n.chiaveX) (Chiave RustDesk)
@@ -140,9 +148,10 @@ switch ($env:CASO) {
   New-Item -ItemType Directory -Force "$env:ProgramData\Fastmedia" | Out-Null; Set-Content "$env:ProgramData\Fastmedia\rustdesk-da-msi.txt" "1.5.3"
   $id = RustDesk-Di-Prima $n.chiaveA
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a-rotto.msi"   # 3.0.6: un nome senza sede non si ferma piu', uno rovinato si'
-  Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$cartella\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
+  Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$vecchia\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
-  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq (Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json).versione -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
+  Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq (Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json).versione -and (Id $rd) -eq $id -and -not (Test-Path "$vecchia\installa.ps1"))
+  Esito "3.0.7: cartella del vecchio MSI tolta, file nella cartella nuova" (-not (Test-Path $vecchia) -and (Test-Path "$cartella\FastmediaInstalla.exe")) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
   Esito "segno del vecchio MSI rispettato: disinstallando RustDesk si toglie" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }; Esito "RustDesk tolto" (-not (Test-Path $rd))
 }
@@ -401,6 +410,49 @@ switch ($env:CASO) {
   Esito "una voce sola in App installate, versione $($pacchetti.versione)" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione) (@(Prodotti | % DisplayVersion) -join ',')
   Esito "collegato al server Fastmedia dell'MSI e registrato col codice" ((Chiave FastmediaAssistenza) -eq $n.fmChiave -and @(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id -and (Ricevuti registra)[0].code -eq $n.codiceA)
   Esito "nessun RustDesk accanto, un solo collegamento" (-not (Test-Path $rd) -and (Uno-Solo $fm)) (Testo-Collegamenti)
+}
+"aggiorna-306" {
+  # 3.0.7 (lavoro 81): PC con la 3.0.6 (build di prova dello stesso sorgente della release msi-v3.0.6, con la console finta) e il
+  # controllo giornaliero acceso. Aggiornando: via la cartella «Fastmedia Assistenza», attivita' ancora li' e funzionante,
+  # icone nella cartella nuova; poi la disinstallazione da «App installate» non lascia niente
+  Risposte ($si + @{ } | ForEach-Object { $x = $_.Clone(); $x["registra"] = @{ ok = $true; segreto = "segretofintodiprova12345"; giro = $true; giro_script = "# controllo finto`r`nexit 0" }; $x })
+  $v = File-Msi "v306/Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "3.0.6 installata col controllo giornaliero" ((Msi "/i `"$v`"") -eq 0 -and (Prodotti)[0].DisplayVersion -eq "3.0.6" -and (Giro-Info) -match 'giro\.ps1') (Giro-Info)
+  Esito "3.0.6: file dell'MSI in «Fastmedia Assistenza», icone li'" ((Test-Path "$vecchia\FastmediaInstalla.exe") -and -not (Test-Path $cartella) -and (Icone-In $vecchia)) (@(Icone) -join ' | ')
+  $id = Id $rd
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "3.0.7 sopra la 3.0.6: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  Write-Host "  cartelle: $(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')"
+  Esito "una voce sola in App installate, versione $($pacchetti.versione)" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione) (@(Prodotti | % DisplayVersion) -join ',')
+  Esito "cartella vecchia sparita, file nella cartella nuova" (-not (Test-Path $vecchia) -and (Test-Path "$cartella\FastmediaInstalla.exe") -and (Test-Path "$cartella\fastmedia.ico")) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
+  Esito "stesso ID, stesso server, registrato di nuovo" ((Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 2)
+  Esito "icone dei collegamenti e di Fastmedia Hub nella cartella nuova" (Icone-In $cartella) (@(Icone) -join ' | ')
+  Esito "un solo collegamento" (Uno-Solo $rd) (Testo-Collegamenti)
+  # l'attivita' lancia giro.ps1 nella cartella di SYSTEM, non un file della cartella dell'MSI: deve esserci e girare
+  $g = Giro-Info; Write-Host "  attivita': $g"
+  Esito "attivita' del controllo giornaliero: c'e', lancia giro.ps1, niente cartelle dell'MSI" ($g -match 'giro\.ps1' -and $g -notmatch 'Fastmedia Assistenza\\|Fastmedia Installazione') $g
+  Start-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero'
+  for ($i = 0; $i -lt 60; $i++) { Start-Sleep 2; $ti = Get-ScheduledTaskInfo -TaskName 'Fastmedia Assistenza - controllo giornaliero'; if ((Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero').State -eq 'Ready' -and $ti.LastRunTime -gt (Get-Date).AddMinutes(-5)) { break } }
+  Esito "attivita' lanciata dopo l'aggiornamento: finisce con 0" ($ti.LastTaskResult -eq 0) "$($ti.LastTaskResult) $($ti.LastRunTime)"
+  Esito "disinstallazione da App installate: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
+  for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
+  Esito "niente resti: RustDesk, cartelle dell'MSI (nuova e vecchia), attivita', voce in App installate" (-not (Test-Path $rd) -and (Nessuna-Cartella) -and -not (Giro-Info) -and -not @(Prodotti).Count -and -not (Testo-Collegamenti)) "$(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ') / $(Giro-Info) / $(Testo-Collegamenti)"
+}
+"aggiorna-306-pubblicato" {
+  # 3.0.7 (lavoro 81): i byte veri della release msi-v3.0.6 (GENERICO=1: niente console) e poi la 3.0.7 col nome corto
+  $v = "$env:TEMP\Fastmedia-Assistenza-marchio-3.0.6.msi"
+  Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.6/Fastmedia-Assistenza-marchio.msi" -OutFile $v -UseBasicParsing
+  Esito "MSI 3.0.6 pubblicato (impronta)" ((Get-FileHash $v -Algorithm SHA256).Hash -eq "94C0162DC1B299BC7DE3062D8E861527B00CACDDA75FA456BDE4BEBD3D35FDE3")
+  Esito "3.0.6 installata: FastmediaAssistenza, file in «Fastmedia Assistenza»" ((Msi "/i `"$v`" GENERICO=1") -eq 0 -and (Test-Path $fm) -and (Prodotti)[0].DisplayVersion -eq "3.0.6" -and (Test-Path "$vecchia\FastmediaInstalla.exe"))
+  for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
+  $id = Id $fm
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
+  Esito "3.0.7 col nome corto sopra la 3.0.6 pubblicata: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  Esito "una voce sola, versione $($pacchetti.versione); cartella vecchia sparita, file nella nuova" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione -and -not (Test-Path $vecchia) -and (Test-Path "$cartella\FastmediaInstalla.exe")) "$(@(Prodotti | % DisplayVersion) -join ',') / $(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')"
+  Esito "stesso ID, collegato al server Fastmedia dell'MSI, un solo collegamento" ((Id $fm) -eq $id -and (Chiave FastmediaAssistenza) -eq $n.fmChiave -and (Uno-Solo $fm)) "$(Id $fm) $(Testo-Collegamenti)"
+  Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
+  for ($i = 0; $i -lt 90 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
+  Esito "niente resti: FastmediaAssistenza, cartelle dell'MSI (nuova e vecchia), voce in App installate" (-not (Test-Path $fm) -and (Nessuna-Cartella) -and -not @(Prodotti).Count) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
 }
 default { throw "caso sconosciuto" }
 }

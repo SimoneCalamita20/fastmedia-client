@@ -4,7 +4,7 @@ name: MSI unico
 on:
   workflow_dispatch:
   push:
-    branches: [msi-unico, finestra, msi-3.0.5, lavoro-80]
+    branches: [msi-unico, finestra, msi-3.0.5, lavoro-80, lavoro-81]
     paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
@@ -35,6 +35,23 @@ jobs:
           diff prima.txt rilascio/SHA256SUMS.txt   # da solo su una riga: con «&& echo» un'impronta diversa non fermava il giro
           echo "stessi byte nelle due costruzioni (release)"
           { echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: "3.0.7: cartella «Fastmedia Installazione» e testo del blocco nei byte da pubblicare"
+        run: |
+          sudo apt-get install -y -qq msitools >/dev/null
+          for f in rilascio/*.msi; do
+            msiinfo export "$f" Directory | grep -q $'^INSTALLDIR\tProgramFiles64Folder\tFMINSTAL|Fastmedia Installazione' || { echo "$f: cartella sbagliata"; exit 1; }
+            ! msiinfo export "$f" Directory | grep -q 'Fastmedia Assistenza' || { echo "$f: c'e' ancora la cartella vecchia"; exit 1; }
+            t=$(msiinfo export "$f" CustomAction | grep '^FmSoloAdmin')
+            echo "$t" | grep -q 'App installate' && echo "$t" | grep -q 'PowerShell come amministratore' || { echo "$f: testo del blocco: $t"; exit 1; }
+          done
+          echo "cartella e testo del blocco giusti in tutti i pacchetti"
+      - name: "Lavoro 81: build di prova della 3.0.6 (stesso sorgente della release msi-v3.0.6) per il caso aggiorna-306"
+        run: |
+          git fetch -q --depth=1 origin 4b3611a383a96a3aa10c5b47ca48c02491f5b84f
+          git worktree add -q "$RUNNER_TEMP/v306" FETCH_HEAD
+          grep -q '"versione": "3.0.6"' "$RUNNER_TEMP/v306/msi/pacchetti.json"
+          "$RUNNER_TEMP/v306/msi/costruisci.sh" --prove "$RUNNER_TEMP/u306"
+          mkdir -p uscita/v306 && cp "$RUNNER_TEMP/u306/Fastmedia-Assistenza.msi" uscita/v306/
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: msi
@@ -52,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione

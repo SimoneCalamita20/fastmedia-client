@@ -23,6 +23,17 @@ SPAZIO = uuid.UUID("0b1f6f0e-2f53-4d0c-9a53-6a7d1e0c9b61")
 PROVE = os.environ.get("FM_PROVE") == "1"   # build di prova (con la console finta), mai da pubblicare
 # scritte che possono stare solo nella build di prova, mai in un file da pubblicare (ASCII e UTF-16 del programma .NET)
 PAROLE_DI_PROVA = ["FMCONSOLE", "--console", r"127\.0\.0\.1", "FASTMEDIA_PROVE_CONSOLE_LOCALE"]
+# 3.0.7 (lavoro 81): cartella dei file dell'MSI in Program Files. Prima era «Fastmedia Assistenza», quasi uguale a quella del
+# programma (FastmediaAssistenza, che non cambia). Comincia con «Fastmedia» per l'esclusione degli antivirus (Fastmedia*).
+# Aggiornando da una versione di prima la cartella vecchia la toglie Windows Installer col pacchetto vecchio: dopo
+# l'installazione nessuno la usa (l'attivita' del controllo giornaliero lancia giro.ps1 nella cartella di SYSTEM).
+CARTELLA = "Fastmedia Installazione"
+# Testo del blocco FmSoloAdmin (Decisione 91): le due strade per chi e' amministratore. Solo ASCII, niente apostrofi (la riga
+# dell'MSI e' fra apici) e al massimo 255 caratteri (colonna Target della tabella CustomAction).
+TESTO_SOLO_ADMIN = ("Fastmedia Assistenza risulta installato. Per reinstallarlo: toglilo da Impostazioni > App installate e "
+                    "riapri questo file, oppure apri PowerShell come amministratore e lancia msiexec /i con il percorso "
+                    "completo del file. Il computer resta com era.")
+assert len(TESTO_SOLO_ADMIN) <= 255 and TESTO_SOLO_ADMIN.isascii() and "'" not in TESTO_SOLO_ADMIN
 
 
 def senza_console_di_prova(f):
@@ -78,7 +89,7 @@ def wxs(nome_file, p, prog, ver, contenuto):
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramMenuFolder"/>
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLDIR" Name="FMASSIST|Fastmedia Assistenza">
+        <Directory Id="INSTALLDIR" Name="FMINSTAL|{CARTELLA}">
           {c("Programma", prog["file"], "FMASSIST.EXE" if marchio else "RUSTDESK.EXE")}
           {c("Installa", "FastmediaInstalla.exe", "FMINST.EXE")}
           {c("Icona", "fastmedia.ico", "FASTMED.ICO")}
@@ -260,8 +271,10 @@ def costruisci(programmi, installa, uscita):
                 # Riparazione o reinstallazione chiesta da chi NON e' amministratore: ci si ferma subito (type 19), prima di
                 # InstallInitialize, quindi niente gira come SYSTEM su sua richiesta e il PC resta com'e'. Prima installazione
                 # (Installed vuoto) e disinstallazione (REMOVE) passano; un vero amministratore passa (AdminUser).
+                # 3.0.7 (Decisione 91, lavoro 81): il testo spiega le due strade a chi e' amministratore (col doppio clic Windows
+                # non chiede il «Si'» per un programma gia' installato). Solo ASCII e niente apostrofi (la riga e' fra apici).
                 riga("CustomAction", Action="FmSoloAdmin", Type=19,
-                     Target="Per riparare o reinstallare Fastmedia Assistenza serve un amministratore. Apri il programma della console da un account amministratore. Il computer resta com era."),
+                     Target=TESTO_SOLO_ADMIN),
                 # 3090 + 8192: la riga di comando di FmInstalla (con FMSEDE e il nome del file) non si scrive nei registri
                 "UPDATE `CustomAction` SET `Type` = 11282 WHERE `Action` = 'FmInstalla'",
                 riga("InstallExecuteSequence", Action="FmSoloAdmin", Condition="Installed AND NOT REMOVE AND NOT AdminUser", Sequence=1498)]
