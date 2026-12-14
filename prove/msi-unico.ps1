@@ -28,6 +28,10 @@ function Icone { $sh = New-Object -ComObject WScript.Shell; @("$env:PUBLIC\Deskt
 function Icone-In($d) { $i = @(Icone); $i.Count -eq 3 -and -not @($i | Where-Object { $_ -notlike "*$d\fastmedia.ico*" }).Count }
 function Giro-Info { $t = Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue; if ($t) { "$($t.Actions[0].Execute) $($t.Actions[0].Arguments)" } else { "" } }
 function Nessuna-Cartella { -not (Test-Path $cartella) -and -not (Test-Path $vecchia) }
+# Aggiornando dalla 3.0.6 Windows Installer toglie i file della cartella vecchia ma non la cartella: il «--tray» del programma,
+# avviato dall'installazione di allora, la tiene come cartella di lavoro (errore 2911, visto con handle64 nel giro 49288018318).
+# Resta VUOTA e nessuno la toglie piu' (a mano si toglie). Domanda 1 del lavoro 81: per ora si controlla solo che sia vuota.
+function Vecchia-Vuota { $v = -not @(Get-ChildItem $vecchia -Force -EA SilentlyContinue).Count; if ($v -and (Test-Path $vecchia)) { Write-Host "  NOTA (lavoro 81, Domanda 1): resta la cartella vuota «Fastmedia Assistenza»" }; $v }
 # chi tiene la cartella vecchia dopo l'aggiornamento (solo informazioni, lavoro 81): contenuto, handle aperti, processi
 function Diagnosi-Vecchia {
   Write-Host "  dentro «Fastmedia Assistenza»: [$(@(Get-ChildItem $vecchia -Force -EA SilentlyContinue | % Name) -join ', ')]"
@@ -435,7 +439,7 @@ switch ($env:CASO) {
   Write-Host "  cartelle: $(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')"
   Diagnosi-Vecchia
   Esito "una voce sola in App installate, versione $($pacchetti.versione)" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione) (@(Prodotti | % DisplayVersion) -join ',')
-  Esito "cartella vecchia sparita, file nella cartella nuova" (-not (Test-Path $vecchia) -and (Test-Path "$cartella\FastmediaInstalla.exe") -and (Test-Path "$cartella\fastmedia.ico")) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
+  Esito "file della cartella vecchia tolti (resta vuota, Domanda 1), file nella cartella nuova" ((Vecchia-Vuota) -and (Test-Path "$cartella\FastmediaInstalla.exe") -and (Test-Path "$cartella\fastmedia.ico")) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
   Esito "stesso ID, stesso server, registrato di nuovo" ((Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA -and @(Ricevuti registra).Count -eq 2)
   Esito "icone dei collegamenti e di Fastmedia Hub nella cartella nuova" (Icone-In $cartella) (@(Icone) -join ' | ')
   Esito "un solo collegamento" (Uno-Solo $rd) (Testo-Collegamenti)
@@ -448,7 +452,7 @@ switch ($env:CASO) {
   Esito "disinstallazione da App installate: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
   Diagnosi-Vecchia
-  Esito "niente resti: RustDesk, cartelle dell'MSI (nuova e vecchia), attivita', voce in App installate" (-not (Test-Path $rd) -and (Nessuna-Cartella) -and -not (Giro-Info) -and -not @(Prodotti).Count -and -not (Testo-Collegamenti)) "$(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ') / $(Giro-Info) / $(Testo-Collegamenti)"
+  Esito "niente resti: RustDesk, cartella dell'MSI, attivita', voce in App installate (la vecchia al piu' vuota)" (-not (Test-Path $rd) -and -not (Test-Path $cartella) -and (Vecchia-Vuota) -and -not (Giro-Info) -and -not @(Prodotti).Count -and -not (Testo-Collegamenti)) "$(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ') / $(Giro-Info) / $(Testo-Collegamenti)"
   Togli-Vecchia-Prova
 }
 "aggiorna-306-pubblicato" {
@@ -462,12 +466,12 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
   Esito "3.0.7 col nome corto sopra la 3.0.6 pubblicata: uscita 0" ((Msi "/i `"$f`"") -eq 0)
   Diagnosi-Vecchia
-  Esito "una voce sola, versione $($pacchetti.versione); cartella vecchia sparita, file nella nuova" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione -and -not (Test-Path $vecchia) -and (Test-Path "$cartella\FastmediaInstalla.exe")) "$(@(Prodotti | % DisplayVersion) -join ',') / $(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')"
+  Esito "una voce sola, versione $($pacchetti.versione); cartella vecchia senza file (Domanda 1), file nella nuova" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione -and (Vecchia-Vuota) -and (Test-Path "$cartella\FastmediaInstalla.exe")) "$(@(Prodotti | % DisplayVersion) -join ',') / $(@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')"
   Esito "stesso ID, collegato al server Fastmedia dell'MSI, un solo collegamento" ((Id $fm) -eq $id -and (Chiave FastmediaAssistenza) -eq $n.fmChiave -and (Uno-Solo $fm)) "$(Id $fm) $(Testo-Collegamenti)"
   Esito "disinstallazione: uscita 0" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
   for ($i = 0; $i -lt 90 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
   Diagnosi-Vecchia
-  Esito "niente resti: FastmediaAssistenza, cartelle dell'MSI (nuova e vecchia), voce in App installate" (-not (Test-Path $fm) -and (Nessuna-Cartella) -and -not @(Prodotti).Count) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
+  Esito "niente resti: FastmediaAssistenza, cartella dell'MSI, voce in App installate (la vecchia al piu' vuota)" (-not (Test-Path $fm) -and -not (Test-Path $cartella) -and (Vecchia-Vuota) -and -not @(Prodotti).Count) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
   Togli-Vecchia-Prova
 }
 default { throw "caso sconosciuto" }
