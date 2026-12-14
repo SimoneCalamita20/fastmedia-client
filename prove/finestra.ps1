@@ -161,7 +161,7 @@ switch -Regex ($env:CASO) {
   }
   Chiamate | ForEach-Object { $_ -replace 'auth-query\S*', 'auth-query' } | Select-Object -Unique | ForEach-Object { Write-Host "  | $_" }
   # chi ha gia' il RustDesk ufficiale: i due programmi insieme
-  $id = Id $prog[$app]; InstallaExe "msi/programmi/rustdesk-1.5.3-x86_64.exe" "RustDesk" | Out-Null; $id2 = Id $prog.RustDesk
+  $id = Id $prog[$app]; InstallaExe "msi/programmi/$((Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json).rustdesk.file)" "RustDesk" | Out-Null; $id2 = Id $prog.RustDesk
   Write-Host "due programmi insieme: stesso ID = $($id -eq $id2); servizi: $((Get-Service RustDesk, FastmediaAssistenza -EA SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Status)" }) -join ', ')"
   Esito "installato anche RustDesk: i due schemi ci sono tutti e due" ((Test-Path $k) -and (Test-Path "Registry::HKEY_CLASSES_ROOT\rustdesk\shell\open\command"))
 }

@@ -22,8 +22,10 @@ function Msi($argomenti) {
   $p.ExitCode
 }
 function File-Msi($quale, $nome) { $f = Join-Path $giu $nome; Copy-Item "msi/$quale" $f -Force; $f }
-function RustDesk-Di-Prima($chiave) {
-  $s = "$env:TEMP\rustdesk.exe"; if (-not (Test-Path $s)) { Copy-Item msi/programmi/rustdesk-1.5.3-x86_64.exe $s }
+$pacchetti = Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json
+function RustDesk-Di-Prima($chiave, $setup = "") {
+  # RustDesk ufficiale gia' sul PC: quello dell'MSI (pacchetti.json), o un altro programma di installazione ($setup)
+  $s = "$env:TEMP\rustdesk.exe"; if ($setup) { $s = $setup } elseif (-not (Test-Path $s)) { Copy-Item "msi/programmi/$($pacchetti.rustdesk.file)" $s }
   $p = Start-Process $s "--silent-install" -PassThru
   for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ($p.HasExited -and (Test-Path $rd) -and (Servizio RustDesk) -eq "Running" -and -not @(Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count) { break } }
   if ($chiave) {
@@ -103,13 +105,24 @@ switch ($env:CASO) {
   Esito "server dedicato, console spenta: installa e collega, come prima" ((Msi "/i `"$g`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveB)
 }
 "nomi" {
-  foreach ($x in @("Fastmedia-Assistenza.msi", "$a-rotto.msi", "Fastmedia-Assistenza-licensed-.msi")) { $f = File-Msi "Fastmedia-Assistenza.msi" $x; Esito "nome senza sede o rovinato ($($x.Length)): si ferma" ((Msi "/i `"$f`"") -eq 1603 -and -not (Test-Path $rd)) }
+  # 3.0.6: «Fastmedia-Assistenza.msi» senza niente non si ferma piu' (server Fastmedia dell'MSI, caso corto-cliente)
+  foreach ($x in @("$a-rotto.msi", "Fastmedia-Assistenza-licensed-.msi", "Fastmedia-Assistenza-licensed-$($n.codiceA.Substring(1)).msi", "Fastmedia-Assistenza-licensed-$($n.codiceA)x.msi")) { $f = File-Msi "Fastmedia-Assistenza.msi" $x; Esito "nome senza sede o rovinato ($($x.Length)): si ferma" ((Msi "/i `"$f`"") -eq 1603 -and -not (Test-Path $rd)) }
   Esito "nel nostro registro non c'e' il testo della sede" ((Select-String -Path $log -Pattern 'nome del file' -Quiet) -and -not (Select-String -Path $log -SimpleMatch $n.interna.Substring(0, 30) -Quiet))
   Esito "errore che spiega dove guardare" (Select-String -Path msi.log -Encoding Unicode -Pattern 'Installazione fermata' -Quiet)
   $exe = "$env:TEMP\FastmediaInstalla.exe"; Copy-Item msi/FastmediaInstalla.exe $exe
   foreach ($x in @("$a.msi", "$a(1).msi", "$a (12).msi", "$a-1.msi", "$a - Copia.msi", "copia di $a.msi")) {
     $p = Start-Process $exe "leggi-nome --msi `"C:\x\$x`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
     Esito "nome: $($x.Replace($n.interna, '...'))" ($p.ExitCode -eq 0 -and (Get-Content -Raw "$env:TEMP\nome.txt") -like "sede-a.prova.invalid|https://sede-a.prova.invalid|$($n.chiaveA)|$($n.codiceA)|True|$($n.configA)")
+  }
+  # 3.0.6: nome corto (solo il codice) = server Fastmedia dell'MSI, uguale campo per campo al nome lungo dello stesso server
+  $corto = "$($n.fmHost)|$($n.fmApi)|$($n.fmChiave)|$($n.codiceA)|True|$($n.fmConfig)"
+  foreach ($x in @("Fastmedia-Assistenza-licensed-$($n.codiceA).msi", "Fastmedia-Assistenza-licensed-$($n.codiceA) (1).msi", "Fastmedia-Assistenza-licensed-$($n.codiceA)-1.msi", "Fastmedia-Assistenza-licensed-$($n.codiceA) - Copia.msi", "Fastmedia-Assistenza-Fm-licensed-$($n.fmLunga).msi")) {
+    $p = Start-Process $exe "leggi-nome --msi `"C:\x\$x`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
+    $letto = Get-Content -Raw "$env:TEMP\nome.txt"; Esito "nome corto: $($x.Replace($n.codiceA, '<codice>').Replace($n.fmLunga, '<lungo>'))" ($p.ExitCode -eq 0 -and $letto -ceq $corto) "$letto"
+  }
+  foreach ($x in @("Fastmedia-Assistenza-licensed-$($n.codiceA.Substring(0, 23)).msi", "Fastmedia-Assistenza-licensed-$($n.codiceA)AB.msi", "Fastmedia-Assistenza-licensed-x.msi")) {
+    $p = Start-Process $exe "leggi-nome --msi `"C:\x\$x`" --scrivi `"$env:TEMP\nome.txt`"" -Wait -PassThru
+    Esito "nome corto rovinato: non valido ($($x.Length))" ($p.ExitCode -eq 1 -and (Get-Content -Raw "$env:TEMP\nome.txt") -eq "non valido")
   }
   $forme = @(python prove/nomi-msi.py forme); Esito "forme da provare" ($forme.Count -eq 9) $forme.Count
   foreach ($r in $forme) {
@@ -126,7 +139,7 @@ switch ($env:CASO) {
   Esito "MSI vecchio (per sede) installato" ((Msi "/i `"$v`"") -eq 0 -and @(Prodotti).Count -eq 1)
   New-Item -ItemType Directory -Force "$env:ProgramData\Fastmedia" | Out-Null; Set-Content "$env:ProgramData\Fastmedia\rustdesk-da-msi.txt" "1.5.3"
   $id = RustDesk-Di-Prima $n.chiaveA
-  $f = File-Msi "Fastmedia-Assistenza.msi" "rinominato.msi"
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a-rotto.msi"   # 3.0.6: un nome senza sede non si ferma piu', uno rovinato si'
   Esito "MSI nuovo che si ferma: quello vecchio resta" ((Msi "/i `"$f`"") -eq 1603 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq "2.44.1" -and (Test-Path "$cartella\installa.ps1") -and (Test-Path $rd)) (@(Prodotti | % DisplayVersion) -join ',')
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
   Esito "MSI nuovo sopra il vecchio: lo sostituisce, stesso ID" ((Msi "/i `"$f`"") -eq 0 -and @(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq (Get-Content -Raw msi/pacchetti.json | ConvertFrom-Json).versione -and (Id $rd) -eq $id -and -not (Test-Path "$cartella\installa.ps1"))
@@ -305,6 +318,89 @@ switch ($env:CASO) {
   icacls $u /setowner "*S-1-5-32-545" | Out-Null; Esito "cartella di prova di un altro proprietario" ((Get-Acl $u).Owner -match 'Users') (Get-Acl $u).Owner
   $p = Start-Process $exe "prova --prova cartelle" -Wait -PassThru
   Esito "cartella comparsa all'ultimo momento: messa da parte, la nostra e' di SYSTEM o Administrators e chiusa" ($p.ExitCode -eq 0 -and (Test-Path $stato) -and -not (Test-Path $u) -and (Chiusa $stato) -and -not (Test-Path "$stato\piantato.txt") -and @(Get-ChildItem "$stato.non-fidata-*").Count -eq 1) (Get-Acl $stato).Owner
+}
+"corto-tecnici" {
+  # 3.0.6 (Decisione 88): Fastmedia-Tecnici.msi, niente dopo. Tecnico che ha gia' RustDesk di un altro server
+  $id = RustDesk-Di-Prima $n.chiaveX
+  $f = File-Msi "Fastmedia-Tecnici-marchio.msi" "Fastmedia-Tecnici.msi"
+  Esito "tecnici col nome corto (Fastmedia-Tecnici.msi): uscita 0, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and -not (Test-Path ricevuti.jsonl))
+  Esito "stesso ID, RustDesk tolto, FastmediaAssistenza acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm)"
+  $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config\FastmediaAssistenza2.toml"
+  Esito "server Fastmedia scritto nell'MSI, console come server API" ((Chiave FastmediaAssistenza) -eq $n.fmChiave -and $t -match "custom-rendezvous-server = '$([regex]::Escape($n.fmHost))'" -and $t -match "api-server = '$([regex]::Escape($n.fmConsole))'") $t
+  Esito "nel nostro registro: server Fastmedia dell'MSI" (Select-String -Path $log -SimpleMatch "uso il server Fastmedia ($($n.fmHost))" -Quiet)
+  Esito "un solo collegamento, niente Hub" ((Uno-Solo $fm) -and -not (Test-Path "$menu\Fastmedia Hub.url")) (Testo-Collegamenti)
+  Esito "riparazione da App installate: stesso server" ((Msi "/i $((Prodotti)[0].PSChildName) REINSTALL=ALL REINSTALLMODE=omus") -eq 0 -and (Chiave FastmediaAssistenza) -eq $n.fmChiave -and (Id $fm) -eq $id)
+}
+"corto-cliente" {
+  # 3.0.6: file della pagina download col nome corto, Fastmedia-Assistenza-licensed-<codice>.msi, su un PC vuoto
+  $c = $n.codiceA; $nome = "Fastmedia-Assistenza-licensed-$c.msi"
+  Esito "nome corto sotto i 70 caratteri ($($nome.Length))" ($nome.Length -lt 70)
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" ($nome -replace '\.msi$', ' (1).msi')
+  Esito "nome corto: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $id = Id $fm; $r = @(Ricevuti registra)
+  $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config\FastmediaAssistenza2.toml"
+  Esito "FastmediaAssistenza acceso, collegato al server Fastmedia dell'MSI" ((Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.fmChiave -and $t -match "custom-rendezvous-server = '$([regex]::Escape($n.fmHost))'" -and $t -match "api-server = '$([regex]::Escape($n.fmApi))'") $t
+  Esito "Decisione 56: chiesto alla console col codice" (@(Ricevuti controlla).Count -eq 1 -and (Ricevuti controlla)[0].code -eq $c)
+  Esito "PC in console con l'accesso diretto: registrato con ID, password e codice" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password.Length -eq 20 -and $r[0].code -eq $c) "$($r.Count) $id"
+  Esito "il codice non e' nel nostro registro" (-not (Select-String -Path $log -SimpleMatch $c -Quiet))
+  Esito "codice ricordato per la riparazione, chiave leggibile solo da SYSTEM e amministratori" ((Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede).Sede -eq $c -and -not @((Get-Acl HKLM:\SOFTWARE\Fastmedia\Assistenza).Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators' }).Count)
+  Esito "riparazione da App installate: stesso server e stesso codice" ((Msi "/i $((Prodotti)[0].PSChildName) REINSTALL=ALL REINSTALLMODE=omus") -eq 0 -and @(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].code -eq $c -and (Chiave FastmediaAssistenza) -eq $n.fmChiave)
+  # lo stesso server col nome lungo di oggi (file gia' scaricati): vale come prima
+  $g = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-Fastmedia-licensed-$($n.fmLunga).msi"
+  Esito "poi il nome lungo dello stesso server: uscita 0, stesso server, stesso ID, stesso codice" ((Msi "/i `"$g`"") -eq 0 -and (Chiave FastmediaAssistenza) -eq $n.fmChiave -and (Id $fm) -eq $id -and @(Ricevuti registra)[-1].code -eq $c)
+  Esito "disinstallazione: tolto" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
+  for ($i = 0; $i -lt 60 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
+  Esito "FastmediaAssistenza e sede ricordata tolti" (-not (Test-Path $fm) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
+  # niente nel nome (Fastmedia-Assistenza.msi, solo programma del server Fastmedia): server dell'MSI, niente accesso diretto
+  Remove-Item ricevuti.jsonl -EA SilentlyContinue
+  $h = File-Msi "Fastmedia-Assistenza.msi" "Fastmedia-Assistenza.msi"
+  Esito "Fastmedia-Assistenza.msi: server Fastmedia dell'MSI, niente console (non c'e' codice)" ((Msi "/i `"$h`"") -eq 0 -and (Servizio RustDesk) -eq "Running" -and (Chiave RustDesk) -eq $n.fmChiave -and -not (Test-Path ricevuti.jsonl))
+  Esito "disinstallazione: RustDesk tolto (prima non c'era)" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0)
+  for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
+  # codice che la console non conosce (cambiato o tolto): si ferma prima di toccare il PC
+  Risposte @{ controlla = @{ stato = 404; error = "codice" }; registra = @{ ok = $true; giro = $false } }
+  $k = File-Msi "Fastmedia-Assistenza.msi" "Fastmedia-Assistenza-licensed-$($n.codiceB).msi"
+  Esito "codice sconosciuto alla console (404): si ferma (1603), niente installato" ((Msi "/i `"$k`"") -eq 1603 -and -not (Test-Path $rd) -and -not (Test-Path $fm) -and @(Prodotti).Count -eq 0 -and -not @(Ricevuti registra | Where-Object { $_.code -eq $n.codiceB }).Count)
+}
+"dedicato-riparazione" {
+  # 3.0.6: il server Fastmedia dell'MSI viene per ultimo. Un PC di un server dedicato (nome lungo) resta li' anche riparando
+  $f = File-Msi "Fastmedia-Assistenza.msi" "Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi"
+  Esito "server dedicato col nome lungo: uscita 0, collegato a B" ((Msi "/i `"$f`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveB) (Chiave RustDesk)
+  Esito "riparazione da App installate (nome senza sede): resta su B" ((Msi "/i $((Prodotti)[0].PSChildName) REINSTALL=ALL REINSTALLMODE=omus") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveB) (Chiave RustDesk)
+  $g = File-Msi "Fastmedia-Assistenza.msi" "qualsiasi.msi"
+  Esito "stesso MSI rinominato senza sede: resta su B (sede ricordata), non va sul server Fastmedia" ((Msi "/i `"$g`"") -eq 0 -and (Chiave RustDesk) -eq $n.chiaveB) (Chiave RustDesk)
+}
+"passaggio-153" {
+  # RustDesk 1.5.3 (quello dei PC di oggi) sul server Fastmedia -> FastmediaAssistenza 1.5.5 col nome corto, stesso ID
+  $s153 = "$env:TEMP\rustdesk-1.5.3-x86_64.exe"
+  Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.exe" -OutFile $s153 -UseBasicParsing
+  Esito "RustDesk 1.5.3 ufficiale (impronta)" ((Get-FileHash $s153 -Algorithm SHA256).Hash -eq "523BA0EFBF62A21739961B62C7DAAFFB44D3DA86139C546B364FD4E1333ED249")
+  $id = RustDesk-Di-Prima $n.fmChiave $s153
+  $v = "$((Get-Item $rd).VersionInfo.ProductVersion)"
+  Esito "RustDesk 1.5.3 installato e acceso (ID $id, versione $v)" ($id.Length -ge 8 -and $v -like "1.5.3*" -and (Servizio RustDesk) -eq "Running") $v
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
+  Esito "passaggio col nome corto: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  Esito "stesso ID ($id), RustDesk tolto, FastmediaAssistenza acceso sul server Fastmedia" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.fmChiave) "$(Id $fm)"
+  Esito "FastmediaAssistenza $($pacchetti.marchio.release) (RustDesk $($pacchetti.marchio.versione))" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -eq $pacchetti.marchio.release -and "$((Get-Item $fm).VersionInfo.ProductVersion)" -like "$($pacchetti.marchio.versione)*") "$((Get-Item $fm).VersionInfo.ProductVersion)"
+  Esito "registrato col codice e lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id -and (Ricevuti registra)[0].code -eq $n.codiceA)
+  Esito "un solo collegamento, apre FastmediaAssistenza" (Uno-Solo $fm) (Testo-Collegamenti)
+}
+"aggiorna-fm3" {
+  # PC con FastmediaAssistenza fm3 messo dall'MSI 3.0.5 pubblicato (byte veri della release, GENERICO=1: niente console)
+  $v = "$env:TEMP\Fastmedia-Assistenza-marchio-3.0.5.msi"
+  Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/msi-v3.0.5/Fastmedia-Assistenza-marchio.msi" -OutFile $v -UseBasicParsing
+  Esito "MSI 3.0.5 pubblicato (impronta)" ((Get-FileHash $v -Algorithm SHA256).Hash -eq "ACAB8BA1BBB50670F09FF2BFF7A125A8A499AF6EBA4C1B3C7F7506188A8851B5")
+  Esito "3.0.5 installato: FastmediaAssistenza fm3" ((Msi "/i `"$v`" GENERICO=1") -eq 0 -and (Test-Path $fm) -and (Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -eq "v1.5.3-fm3" -and (Prodotti)[0].DisplayVersion -eq "3.0.5")
+  for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
+  $id = Id $fm; $v3 = "$((Get-Item $fm).VersionInfo.ProductVersion)"
+  Esito "fm3 acceso (ID $id, versione $v3)" ($id.Length -ge 8 -and $v3 -like "1.5.3*") $v3
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
+  Esito "3.0.6 col nome corto sopra la 3.0.5: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $v4 = "$((Get-Item $fm).VersionInfo.ProductVersion)"
+  Esito "FastmediaAssistenza aggiornato a $($pacchetti.marchio.release) ($v4), stesso ID, acceso" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -eq $pacchetti.marchio.release -and $v4 -like "$($pacchetti.marchio.versione)*" -and (Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running") "$v4 $(Id $fm)"
+  Esito "una voce sola in App installate, versione $($pacchetti.versione)" (@(Prodotti).Count -eq 1 -and (Prodotti)[0].DisplayVersion -eq $pacchetti.versione) (@(Prodotti | % DisplayVersion) -join ',')
+  Esito "collegato al server Fastmedia dell'MSI e registrato col codice" ((Chiave FastmediaAssistenza) -eq $n.fmChiave -and @(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id -and (Ricevuti registra)[0].code -eq $n.codiceA)
+  Esito "nessun RustDesk accanto, un solo collegamento" (-not (Test-Path $rd) -and (Uno-Solo $fm)) (Testo-Collegamenti)
 }
 default { throw "caso sconosciuto" }
 }

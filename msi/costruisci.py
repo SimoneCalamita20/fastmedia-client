@@ -4,7 +4,8 @@
 Uso: costruisci.py CARTELLA_PROGRAMMI FastmediaInstalla.exe CARTELLA_USCITA
 Servono wixl, msibuild e msiinfo (pacchetti wixl e msitools). In CARTELLA_PROGRAMMI ci sono gli .exe ufficiali: si
 controlla la loro impronta. Riproducibile: identificativi ricavati da nomi e contenuto (mai a caso), date dei file e del
-pacchetto fisse. La sede NON e' qui dentro: e' nel nome che la console da' al file quando lo si scarica.
+pacchetto fisse. La sede e' nel nome che la console da' al file quando lo si scarica; dalla 3.0.6 il server Fastmedia sta in
+FastmediaInstalla.exe (Sede.cs, controllato qui con pacchetti.json) e per lui nel nome basta il codice.
 """
 import hashlib
 import json
@@ -208,9 +209,22 @@ def uguale_sempre(msi, pacchetto_id):
     open(msi, "wb").write(b)
 
 
+def server_fastmedia(conf):
+    """3.0.6 (Decisione 88): il server Fastmedia scritto in FastmediaInstalla.exe (Sede.cs) dev'essere quello di pacchetti.json
+    (e quindi della console, msi_unico.json). Se no ci si ferma: un nome corto collegherebbe i PC a un server sbagliato."""
+    import re
+    sf = conf.get("server_fastmedia") or {}
+    cs = open(os.path.join(QUI, "programma", "Sede.cs"), encoding="utf-8").read()
+    for chiave, costante in (("host", "FM_HOST"), ("chiave", "FM_CHIAVE"), ("api", "FM_API"), ("console", "FM_CONSOLE")):
+        m = re.search(costante + r' = "([^"]*)"', cs)
+        if not m or not sf.get(chiave) or m.group(1) != sf[chiave]:
+            raise SystemExit(f"server Fastmedia: {costante} di Sede.cs diverso da pacchetti.json ({chiave})")
+
+
 def costruisci(programmi, installa, uscita):
     conf = json.load(open(os.path.join(QUI, "pacchetti.json"), encoding="utf-8"))
     ver = conf["versione"]
+    server_fastmedia(conf)
     os.makedirs(uscita, exist_ok=True)
     senza_console_di_prova(installa)   # il programma da pubblicare non deve avere dentro la console di prova
     righe = []

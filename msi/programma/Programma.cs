@@ -210,7 +210,8 @@ namespace Fastmedia
         }
 #endif
 
-        /// <summary>Precedenza: riga di msiexec (FMSEDE=...), nome del file, valore ricordato sul PC (riparazione).</summary>
+        /// <summary>Precedenza: riga di msiexec (FMSEDE=...), nome del file, valore ricordato sul PC (riparazione), GENERICO=1
+        /// (nessun server), e per ultimo il server Fastmedia dentro l'MSI (3.0.6, Decisione 88: nome senza «-licensed-»).</summary>
         private static Sede ScegliSede()
         {
             // la sede scelta ora: dal parametro FMSEDE, se no dal nome del file (niente dei due = null)
@@ -239,7 +240,10 @@ namespace Fastmedia
             {
                 if (ricordata != null) { Sis.Scrivi("Sede ricordata da un'installazione precedente"); return ricordata; }
                 if (Arg("generico") == "1") return null;
-                throw new Fermo("Nel nome del file manca la sede (il file e' stato rinominato?): scaricalo di nuovo e aprilo senza cambiargli nome.");
+                // 3.0.6: nel nome non c'e' un server (Fastmedia-Tecnici.msi, Fastmedia-Assistenza.msi): quello Fastmedia
+                // scritto in questo programma. Mai un server preso da altrove
+                Sis.Scrivi("Nel nome del file non c'e' un server: uso il server Fastmedia (" + Sede.FM_HOST + ")");
+                return Sede.Fastmedia("", tecnici);
             }
             // Cambiare il server di un PC gia' installato spetta a un amministratore. Chi non lo e' non puo' arrivare fin
             // qui: una riparazione o reinstallazione la ferma prima l'MSI (azione FmSoloAdmin), e FMSEDE non e' fra le

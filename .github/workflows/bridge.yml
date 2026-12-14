@@ -1,4 +1,4 @@
-# Preso da rustdesk/rustdesk (AGPL-3.0), .github/workflows/bridge.yml del tag 1.5.3: cambiato solo il codice
+# Preso da rustdesk/rustdesk (AGPL-3.0), .github/workflows/bridge.yml del tag 1.5.5: cambiato solo il codice
 # da compilare (il tag ufficiale di RustDesk invece di questo repository) e tolta la voce per Flutter 3.44.
 # This yaml shares the build bridge steps with ci and nightly.
 name: Build flutter-rust-bridge
@@ -93,12 +93,14 @@ jobs:
           if [[ "${{ matrix.job.flutter-version }}" == "3.22.3" ]]; then
             # Default Flutter 3.22.3: extended_text 14 needs a newer Dart, so downgrade for resolution.
             sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+            # 1.5.5: le voci che Flutter 3.22.3 risolve diversamente stanno in un diff del pubspec.lock di RustDesk
+            git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
           else
             # Flutter 3.44 bridge for Windows/macOS arm64: match those builds' source/pubspec state so
             # the generated *.freezed.dart compiles against the same Flutter/freezed they resolve.
             bash .github/patches/apply_flutter_3.44_source_patches.sh
           fi
-          pushd flutter && flutter pub get && popd
+          pushd flutter && flutter pub get --enforce-lockfile && popd
 
       - name: Run flutter rust bridge
         run: |
