@@ -32,11 +32,13 @@ function Nessuna-Cartella { -not (Test-Path $cartella) -and -not (Test-Path $vec
 # tiene come cartella di lavoro (errore 2911). Dalla 3.0.7 la toglie FastmediaInstalla.exe se e' vuota, o se e' in uso la fa
 # togliere a Windows al riavvio (PendingFileRenameOperations). Il runner non si riavvia: in quel caso si controlla la richiesta.
 function Al-Riavvio($d) {
-  # con reg.exe, non con Get-ItemProperty: .NET toglie le stringhe vuote, e una cancellazione e' proprio «percorso» + «»
-  $riga = "$(reg.exe query 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager' /v PendingFileRenameOperations 2>$null | Select-String 'REG_MULTI_SZ')"
+  # con reg.exe, non con Get-ItemProperty: .NET toglie le stringhe vuote, e una cancellazione e' proprio «percorso» + «».
+  # Windows puo' mettere davanti al percorso «*1» (visto sui runner, giro 49300754690)
+  $ErrorActionPreference = "Continue"   # senza il valore reg.exe scrive un errore: qui vuol dire solo «niente»
+  $riga = "$(cmd.exe /d /c "reg query `"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager`" /v PendingFileRenameOperations 2>nul" | Select-String 'REG_MULTI_SZ')"
   $global:LASTEXITCODE = 0
   $op = @(($riga -replace '^.*REG_MULTI_SZ\s+', '') -split '\\0')
-  for ($i = 0; $i -lt $op.Count - 1; $i++) { if ($op[$i] -eq "\??\$d" -and $op[$i + 1] -eq "") { return $true } }
+  for ($i = 0; $i -lt $op.Count - 1; $i++) { if ($op[$i] -match ('^(\*\d+)?' + [regex]::Escape("\??\$d") + '$') -and $op[$i + 1] -eq "") { return $true } }
   Write-Host "  operazioni al riavvio: [$(@($op | Where-Object { $_ -match 'Fastmedia' }) -join ' | ')]"
   $false
 }
