@@ -57,7 +57,8 @@ jobs:
               --alias "$FIRMA_ACCOUNT/$FIRMA_PROFILO" --tsaurl http://timestamp.acs.microsoft.com --tsmode RFC3161 "$f"
           done
           (cd rilascio && sha256sum *.msi > SHA256SUMS.txt)
-          { echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Impronte della release
+        run: '{ echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"'
       - name: "3.0.7: cartella «Fastmedia Installazione» e testo del blocco nei byte da pubblicare"
         run: |
           sudo apt-get install -y -qq msitools >/dev/null
