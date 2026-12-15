@@ -108,6 +108,7 @@ namespace Fastmedia
 
         // programma in uso (RustDesk ufficiale o FastmediaAssistenza) e stato del passaggio dall'uno all'altro
         private static string app = RD, exe = RdExe, idVecchio = "";
+        private static string esitoCodice = "";   // 3.0.8 (lavoro 84): codice del server, per dire alla console che ci si e' fermati
         private static bool togliUfficiale, migra;
         private static readonly List<string> creati = new List<string>();
 
@@ -148,20 +149,43 @@ namespace Fastmedia
                     default: return 2;
                 }
             }
-            catch (Fermo e) { Sis.Scrivi("FERMO: " + e.Message); return 1603; }
+            catch (Fermo e) { Sis.Scrivi("FERMO: " + e.Message); DiConsole(e.Message); return 1603; }
             catch (Exception e)
             {
                 Sis.Scrivi("ERRORE: " + e);
+                DiConsole("errore imprevisto: " + e.Message);
                 // un errore a meta' del passaggio non deve lasciare il PC senza programma: RustDesk torna com'era
                 try { if (togliUfficiale) RimettiUfficiale(); } catch (Exception e2) { Sis.Scrivi("ERRORE: " + e2.Message); }
                 return 1603;
             }
         }
 
+        /// <summary>3.0.8 (lavoro 84, Decisione 96): l'installazione si e' fermata, la console lo sa (nome del PC e motivo, niente
+        /// password). Solo se c'e' un codice; se la console non risponde non importa.</summary>
+        private static void DiConsole(string motivo)
+        {
+            if (esitoCodice == "") return;
+            try { Sis.Chiama("/api/pc/esito", new { code = esitoCodice, hostname = Environment.MachineName, motivo = motivo.Length > 290 ? motivo.Substring(0, 290) : motivo, da = "msi" }, 15); } catch (Exception) { }
+        }
+
+        /// <summary>3.0.8: Windows 10 o piu' nuovo. Environment.OSVersion su .NET Framework senza manifest dice 6.2 anche su
+        /// Windows 10: si legge CurrentMajorVersionNumber, che c'e' solo da Windows 10 in poi.</summary>
+        private static bool WindowsRecente()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    return k != null && Convert.ToInt32(k.GetValue("CurrentMajorVersionNumber") ?? 0) >= 10;
+            }
+            catch (Exception) { return true; }   // nel dubbio si prova: l'installazione dira' da sola se non va
+        }
+
         // ================================================================ installazione
         private static void Installa()
         {
             var sede = ScegliSede();
+            esitoCodice = sede != null && !tecnici ? sede.Codice : "";
+            if (!WindowsRecente()) throw new Fermo("Windows troppo vecchio per il programma di assistenza: serve Windows 10 o 11. Non installo niente.");
             if (sede != null && !tecnici) ControllaAltroServer(sede);
             PreparaCartelle();
             // i collegamenti fatti dal comando dell'accesso diretto usano l'icona che sta li': la cartella e' chiusa, il file no.
@@ -596,7 +620,7 @@ namespace Fastmedia
             var id = Sis.LeggiId(exe, 15);
             var segreto = Regex.Replace(Sis.LeggiFile(FileSegreto), "[^A-Za-z0-9_-]", "");
             // «script»: la console puo' aggiungere lo script del controllo giornaliero, solo se e' acceso per quel cliente
-            var r2 = Sis.Chiama("/api/pc/registra", new { code = sede.Codice, id = id, password = pw, hostname = Environment.MachineName, old_id = "", segreto = segreto, info = Dati.Raccogli(), script = "msi" }, 100);
+            var r2 = Sis.Chiama("/api/pc/registra", new { code = sede.Codice, id = id, password = pw, hostname = Environment.MachineName, old_id = "", segreto = segreto, info = Dati.Raccogli(), script = "msi", programma = app }, 100);
             var nuovo = Sis.Voce(r2, "segreto");
             if (nuovo != "") { Directory.CreateDirectory(Sis.CartellaSegreta); File.WriteAllText(FileSegreto, nuovo); }
             Sis.Scrivi("Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica");
@@ -615,10 +639,11 @@ namespace Fastmedia
                 Directory.CreateDirectory(Sis.CartellaSegreta);
                 File.WriteAllText(file, script, new UTF8Encoding(true));
                 File.WriteAllText(Path.Combine(Sis.CartellaSegreta, "pc-id.txt"), id);
-                var ora = DateTime.Today.AddHours(9).AddMinutes(new Random().Next(480)).ToString("s");
+                // 3.0.8 (lavoro 84, Decisione 96): ogni 6 ore (inizio a caso nelle prossime 6 ore, piu' 30 minuti a caso) e dopo l'avvio
+                var ora = DateTime.Now.AddMinutes(new Random().Next(5, 360)).ToString("s");
                 var xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">" +
                     "<RegistrationInfo><Author>Fastmedia srl</Author><Description>Controllo giornaliero del PC (Fastmedia Assistenza)</Description></RegistrationInfo>" +
-                    "<Triggers><CalendarTrigger><StartBoundary>" + ora + "</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>" +
+                    "<Triggers><TimeTrigger><Repetition><Interval>PT6H</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>" + ora + "</StartBoundary><RandomDelay>PT30M</RandomDelay></TimeTrigger>" +
                     "<BootTrigger><Delay>PT15M</Delay></BootTrigger></Triggers>" +
                     "<Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>" +
                     "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" +

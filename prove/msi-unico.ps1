@@ -146,6 +146,8 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
   Esito "Decisione 55: si ferma (1603)" ((Msi "/i `"$f`"") -eq 1603)
   Esito "PC com'era, segnalato alla console, niente registrazione" ((Chiave RustDesk) -eq $n.chiaveX -and (Id $rd) -eq $id -and (Servizio RustDesk) -eq "Running" -and @(Ricevuti server-sconosciuto).Count -eq 1 -and @(Ricevuti registra).Count -eq 0 -and @(Prodotti).Count -eq 0)
+  $es = @(Ricevuti esito)
+  Esito "3.0.8: la console sa che ci si e' fermati (nome del PC e motivo, niente password)" ($es.Count -eq 1 -and $es[0].motivo -match 'altro server' -and $es[0].hostname -eq $env:COMPUTERNAME -and $es[0].da -eq 'msi' -and -not $es[0].password) ($es | ConvertTo-Json -Compress)
   Risposte @{ "msi-server" = @{ stato = 500 }; controlla = @{ stato = 500 } }
   Esito "console che non risponde: si ferma lo stesso, PC com'era" ((Msi "/i `"$f`"") -eq 1603 -and (Chiave RustDesk) -eq $n.chiaveX -and (Servizio RustDesk) -eq "Running")
   Risposte @{ "msi-server" = @{ nostre = @(); tolte = @($n.chiaveX) }; controlla = @{ ok = $true }; registra = @{ ok = $true; giro = $false } }
@@ -519,8 +521,8 @@ switch ($env:CASO) {
   # lavoro 83: PC con FastmediaAssistenza fm4 messo dall'MSI 3.0.7 (build di prova, console finta) col controllo giornaliero.
   # La release «piu' nuova» di prova (v1.5.5-fm5) e' un file locale del runner: sono i byte di fm4, serviti dalla console
   # finta. Nella copia di giro.ps1 di questo caso cambia SOLO l'indirizzo delle release (nessuna release vera toccata).
-  $g = [IO.File]::ReadAllText("$PWD\prove\giro.ps1").Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$rel/', 'http://127.0.0.1:8800/rel/$rel/')
-  Esito "copia di prova di giro.ps1: cambiato solo l'indirizzo delle release" ($g.Contains('http://127.0.0.1:8800/rel/$rel/FastmediaAssistenza.exe') -and -not $g.Contains('fastmedia-client/releases') -and $g.Length -gt 15000)
+  $g = [IO.File]::ReadAllText("$PWD\prove\giro.ps1").Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$rel/', 'http://127.0.0.1:8800/rel/$rel/').Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$sr/', 'http://127.0.0.1:8800/rel/$sr/')
+  Esito "copia di prova di giro.ps1: cambiato solo l'indirizzo delle release" ($g.Contains('http://127.0.0.1:8800/rel/$rel/FastmediaAssistenza.exe') -and $g.Contains('http://127.0.0.1:8800/rel/$sr/giro.ps1') -and -not $g.Contains('fastmedia-client/releases') -and $g.Length -gt 15000)
   $src = "msi/programmi/FastmediaAssistenza.exe"
   if (-not (Test-Path $src)) { $src = "$env:TEMP\fm4.exe"; Invoke-WebRequest $pacchetti.marchio.da -OutFile $src -UseBasicParsing }
   New-Item -ItemType Directory -Force rel-prova | Out-Null
@@ -533,7 +535,7 @@ switch ($env:CASO) {
   for ($i = 0; $i -lt 30 -and (Servizio FastmediaAssistenza) -ne "Running"; $i++) { Start-Sleep 2 }
   $id = Id $fm; $srv = Server-Fm; $acc = Accesso-Fm; $orma = Orma-Fm
   Write-Host "  prima: ID $id, server $srv, versione $(Ver-Fm), segno $(Segno), orma $orma"
-  Esito "fm4 installato col segno $($pacchetti.marchio.release), registrato con la password" ($id.Length -ge 8 -and (Segno) -eq $pacchetti.marchio.release -and (Dll-Fm) -eq $DLL_FM4 -and (Accesso-Fm).Length -gt 20 -and @(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id) $acc
+  Esito "fm4 installato col segno $($pacchetti.marchio.release), registrato con la password" ($id.Length -ge 8 -and (Segno) -eq $pacchetti.marchio.release -and (Dll-Fm) -eq $DLL_FM4 -and (Accesso-Fm).Length -gt 20 -and @(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id -and (Ricevuti registra)[0].programma -eq 'FastmediaAssistenza') $acc
   $r = @(Ricevuti giro)
   Esito "primo giro dell'MSI: manda programma FastmediaAssistenza e release" ($r.Count -ge 1 -and $r[-1].programma -eq 'FastmediaAssistenza' -and $r[-1].release -eq $pacchetti.marchio.release -and $r[-1].id -eq $id -and $r[-1].sistema -eq 'windows') "$($r.Count) $($r[-1].programma) $($r[-1].release)"
 
@@ -597,6 +599,46 @@ switch ($env:CASO) {
   Esito "programma davvero cambiato: librustdesk.dll di fm4, RustDesk 1.5.5 dentro, segno nuovo" ((Dll-Fm) -eq $DLL_FM4 -and (Ver-Fm) -like "1.5.5*" -and (Segno) -eq $pacchetti.marchio.release) "$(Dll-Fm) $(Ver-Fm) $(Segno)"
   Esito "stesso ID, stesso server, stessa password e stesso modo di accesso, acceso" ((Id $fm) -eq $id -and (Server-Fm) -eq $srv -and (Accesso-Fm) -eq $acc -and (Servizio FastmediaAssistenza) -eq "Running") "$(Id $fm) | $(Server-Fm) | $(Accesso-Fm)"
   Esito "file scaricato tolto, nessun RustDesk" ((Senza-Resti) -and -not (Test-Path $rd))
+}
+"giro-script" {
+  # lavoro 84 (Decisione 96): controllo ogni 6 ore e script che si aggiorna da solo. Le release «giro-vN» di prova sono file
+  # locali serviti dalla console finta; nella copia dello script cambia solo l'indirizzo (come in giro-marchio).
+  $g = [IO.File]::ReadAllText("$PWD\prove\giro.ps1").Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$rel/', 'http://127.0.0.1:8800/rel/$rel/').Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$sr/', 'http://127.0.0.1:8800/rel/$sr/')
+  $gen = [IO.File]::ReadAllBytes("$PWD\prove\giro-generico.ps1")
+  $txt2 = [Text.Encoding]::UTF8.GetString($gen, 3, $gen.Length - 3).Replace('$giroVer = 1', '$giroVer = 2').Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/', 'http://127.0.0.1:8800/rel/')
+  New-Item -ItemType Directory -Force rel-prova | Out-Null
+  [IO.File]::WriteAllText("$PWD\rel-prova\giro-v2.exe", $txt2, (New-Object Text.UTF8Encoding $true))
+  $sha2 = (Get-FileHash "rel-prova\giro-v2.exe" -Algorithm SHA256).Hash
+  [IO.File]::WriteAllText("$PWD\rel-prova\giro-v3.exe", $txt2.Replace('$giroVer = 2', '$giroVer = 3'), (New-Object Text.UTF8Encoding $true))
+  $x = $si.Clone(); $x["registra"] = @{ ok = $true; segreto = "segretofintodiprova12345"; giro = $true; giro_script = $g }; Risposte $x
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  Esito "MSI col controllo giornaliero: uscita 0" ((Msi "/i `"$f`"") -eq 0 -and (Giro-Info) -match 'giro\.ps1') (Giro-Info)
+  Aspetta-Giro
+  $r = @(Ricevuti registra)
+  Esito "registrazione col programma installato (RustDesk)" ($r.Count -ge 1 -and $r[-1].programma -eq 'RustDesk') "$($r[-1].programma)"
+  $t = Get-ScheduledTask -TaskName $TASK
+  $tr = @($t.Triggers | Where-Object { $_.Repetition.Interval -eq 'PT6H' })
+  Esito "attivita': ogni 6 ore (con ritardo a caso) e all'avvio" ($tr.Count -eq 1 -and $tr[0].RandomDelay -eq 'PT30M' -and @($t.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }).Count -eq 1) (($t.Triggers | ForEach-Object { "$($_.CimClass.CimClassName) $($_.Repetition.Interval) $($_.RandomDelay)" }) -join '; ')
+  $gj = Get-Content -Raw "$giroDir\giro.json" -EA SilentlyContinue | ConvertFrom-Json
+  Esito "primo giro: scritto giro.json coi dati del PC, mandato giro = 1" ($gj.master -eq 'http://127.0.0.1:8800' -and "$($gj.sede)" -eq '1' -and @(Ricevuti giro)[-1].giro -eq 1) "$($gj | ConvertTo-Json -Compress)"
+
+  Write-Host "----- impronta sbagliata: lo script resta quello di prima -----"
+  $prima = (Get-FileHash "$giroDir\giro.ps1").Hash
+  $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v3"; sha256 = ("0" * 64) } }; Risposte $x; Lancia-Giro
+  Esito "impronta sbagliata: script uguale, niente file lasciato" ((Get-FileHash "$giroDir\giro.ps1").Hash -eq $prima -and -not (Test-Path "$giroDir\giro.ps1.nuovo") -and (Select-String -Path $giroLog -SimpleMatch "non aggiornato: impronta diversa" -Quiet))
+
+  Write-Host "----- release valida e piu' nuova -----"
+  $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v2"; sha256 = $sha2 } }; Risposte $x; Lancia-Giro
+  Esito "giro-v2: scaricato, impronta giusta, sostituito" ((Get-FileHash "$giroDir\giro.ps1").Hash -eq $sha2 -and (Select-String -Path $giroLog -SimpleMatch "aggiornato a giro-v2" -Quiet))
+  Risposte $si; Lancia-Giro
+  Esito "al giro dopo gira lo script nuovo, uguale per tutti, coi dati da giro.json" (@(Ricevuti giro)[-1].giro -eq 2 -and @(Ricevuti giro)[-1].sede -eq '1') "$(@(Ricevuti giro)[-1].giro)"
+
+  Write-Host "----- mai indietro e release non valide -----"
+  $nS = @(Scaricati).Count
+  foreach ($bad in @(@{ release = "giro-v1"; sha256 = $sha2 }, @{ release = "giro-v9;calc"; sha256 = $sha2 }, @{ release = "../giro-v9"; sha256 = $sha2 })) {
+    $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = $bad }; Risposte $x; Lancia-Giro
+  }
+  Esito "versione piu' vecchia o nome strano: niente scaricato, script uguale" (@(Scaricati).Count -eq $nS -and (Get-FileHash "$giroDir\giro.ps1").Hash -eq $sha2)
 }
 "giro-rustdesk" {
   # lavoro 83: PC con RustDesk (MSI dei clienti) e il controllo giornaliero. Anche se la console mandasse una release del

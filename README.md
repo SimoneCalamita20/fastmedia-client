@@ -31,3 +31,18 @@ Il programma **non è firmato**: Windows mostra «Windows ha protetto il PC» �
 - `custom_.txt` (impostazioni del programma) letto senza firma, come in rdgen.
 - Nessun avviso «nuova versione» di RustDesk: gli aggiornamenti li distribuisce Fastmedia.
 - Colori, icona e logo Fastmedia; testo dell'installazione .msi nostro (`marchio/Licenza.rtf`).
+
+## Firma (pronta, spenta)
+
+Lavoro 84: nella costruzione degli MSI (`.github/workflows/msi.yml`) c'è il passo **«Firma (spenta)»**, scritto per
+**Microsoft Artifact Signing** con [jsign](https://github.com/ebourg/jsign). Si accende quando Fastmedia ha il certificato
+(Decisioni 91 e 93: dopo i primi clienti):
+1. variabile del repository `FIRMA_ATTIVA` = `true`;
+2. segreti `FIRMA_ENDPOINT` (es. `weu.codesigning.azure.net`), `FIRMA_ACCOUNT`, `FIRMA_PROFILO` e `FIRMA_TOKEN` (token di
+   accesso di Azure; meglio un accesso OIDC con `azure/login`, da aggiungere allo stesso passo quando si accende).
+Il passo non è mai stato provato con un certificato vero: la prima volta va guardato il giro.
+
+## Release da GitHub
+
+Lavoro 84: il workflow «MSI unico» lanciato a mano con `pubblica` = `msi-vX.Y.Z` (la versione di `msi/pacchetti.json`)
+crea la release da solo, con i file già provati nello stesso giro, solo se tutte le prove passano.
