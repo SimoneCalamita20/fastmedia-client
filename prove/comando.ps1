@@ -216,12 +216,17 @@ if ($env:CASO -eq "profili") {
   Esito "file di un altro proprietario nel profilo: esce col segno del dubbio" ($u.Count -eq 1 -and "$($u[0])".StartsWith('#FM-DUBBIO') -and "$($u[0])" -match 'CHIAVEDIALTRI=') ($u -join ' | ')
   $o = Comando "prove/comando-acceso.ps1" 6>&1 | Out-String; Write-Host $o
   $tutte = @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue)
-  Esito "file dubbio con un altro server: il comando si ferma (nel dubbio non sposto il PC), non installa e non manda niente alla console" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not $tutte.Count -and $o -match 'nel dubbio non sposto il PC') ($tutte -join ' | ')
+  # lavoro 84: arriva solo la riga «installazione non riuscita» (motivo, niente chiave)
+  $esiti = @($tutte | Where-Object { $_ -like '*/api/pc/esito*' }); $altre = @($tutte | Where-Object { $_ -notlike '*/api/pc/esito*' })
+  Esito "file dubbio con un altro server: il comando si ferma (nel dubbio non sposto il PC), non installa e alla console manda solo il motivo" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not $altre.Count -and $esiti.Count -eq 1 -and $esiti[0] -match 'nel dubbio' -and $esiti[0] -notmatch 'CHIAVEDIALTRI' -and $o -match 'nel dubbio non sposto il PC') ($tutte -join ' | ')
+  Remove-Item ricevuti.jsonl -Force -EA SilentlyContinue
   icacls $f /setowner "*$sid" | Out-Null
   $u = @(Fm-LeggiProfili RustDesk)
   Esito "file dell'utente del profilo: si legge come prima, senza segno del dubbio" ($u.Count -eq 1 -and "$($u[0])" -match 'CHIAVEDIALTRI=' -and -not "$($u[0])".StartsWith('#FM-DUBBIO')) ($u -join ' | ')
   Comando "prove/comando-acceso.ps1"
   Esito "PC gia' su un altro server: non si sposta, non si installa e non si registra niente (Decisione 55)" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not @(Ricevuti).Count)
+  $es = @(Get-Content ricevuti.jsonl -EA SilentlyContinue | Where-Object { $_ -like '*/api/pc/esito*' } | ForEach-Object { $_ | ConvertFrom-Json })
+  Esito "lavoro 84: la console riceve l'installazione non riuscita col motivo (niente password)" ($es.Count -eq 1 -and $es[0].motivo -match 'altro server' -and $es[0].da -eq 'comando' -and $es[0].password_lunga -eq 0) ($es | ConvertTo-Json -Compress)
   Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
   if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK"; exit 0 }
 }

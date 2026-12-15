@@ -1,11 +1,16 @@
 # Pacchetti MSI di Fastmedia Assistenza Remota: costruzione (sempre gli stessi byte) e prove su Windows.
-# Non pubblica niente: i file sono negli artefatti del giro. La release si fa a mano, con i file gia' provati.
+# Di solito non pubblica niente: i file sono negli artefatti del giro. Lavoro 84: lanciato a mano con «pubblica» = msi-vX.Y.Z
+# (la versione di msi/pacchetti.json), se tutte le prove passano crea la release con i file gia' provati, da GitHub stesso.
 name: MSI unico
 on:
   workflow_dispatch:
+    inputs:
+      pubblica:
+        description: "Release da creare se le prove passano (es. msi-v3.0.8), vuoto = solo prove"
+        default: ""
   push:
-    branches: [msi-unico, finestra, msi-3.0.5, lavoro-80, lavoro-81]
-    paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", ".github/workflows/msi.yml"]
+    branches: [msi-unico, finestra, msi-3.0.5, lavoro-80, lavoro-81, lavoro-84]
+    paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", "prove/giro.ps1", "prove/giro-generico.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
   actions: read   # per l'artefatto del programma col marchio, finche' non e' in una release
@@ -34,7 +39,26 @@ jobs:
           msi/costruisci.sh "$PWD/rilascio"
           diff prima.txt rilascio/SHA256SUMS.txt   # da solo su una riga: con «&& echo» un'impronta diversa non fermava il giro
           echo "stessi byte nelle due costruzioni (release)"
-          { echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"
+      # Lavoro 84 (Decisione 96): firma dei file da pubblicare, SPENTA finche' non c'e' il certificato (Decisioni 91, 93).
+      # Si accende mettendo la variabile del repository FIRMA_ATTIVA=true e i segreti di Microsoft Artifact Signing
+      # (vedi README.md, «Firma»). Si firma dopo il controllo «stessi byte»: la firma cambia l'impronta, SHA256SUMS si riscrive.
+      - name: Firma (spenta)
+        if: vars.FIRMA_ATTIVA == 'true'
+        env:
+          FIRMA_ENDPOINT: ${{ secrets.FIRMA_ENDPOINT }}
+          FIRMA_ACCOUNT: ${{ secrets.FIRMA_ACCOUNT }}
+          FIRMA_PROFILO: ${{ secrets.FIRMA_PROFILO }}
+          FIRMA_TOKEN: ${{ secrets.FIRMA_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o jsign.jar https://github.com/ebourg/jsign/releases/download/7.1/jsign-7.1.jar
+          for f in rilascio/*.msi; do
+            java -jar jsign.jar --storetype TRUSTEDSIGNING --keystore "$FIRMA_ENDPOINT" --storepass "$FIRMA_TOKEN" \
+              --alias "$FIRMA_ACCOUNT/$FIRMA_PROFILO" --tsaurl http://timestamp.acs.microsoft.com --tsmode RFC3161 "$f"
+          done
+          (cd rilascio && sha256sum *.msi > SHA256SUMS.txt)
+      - name: Impronte della release
+        run: '{ echo "## Release (byte da pubblicare)"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"'
       - name: "3.0.7: cartella «Fastmedia Installazione» e testo del blocco nei byte da pubblicare"
         run: |
           sudo apt-get install -y -qq msitools >/dev/null
@@ -69,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato, giro-marchio, giro-fm3-fm4, giro-rustdesk]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato, giro-marchio, giro-fm3-fm4, giro-rustdesk, giro-script]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
@@ -137,3 +161,32 @@ jobs:
           path: foto
           if-no-files-found: ignore
           retention-days: 30
+
+  # Lavoro 84: release creata da GitHub con i file gia' provati (niente download e caricamento dal PC di sviluppo).
+  pubblica:
+    if: github.event_name == 'workflow_dispatch' && inputs.pubblica != ''
+    needs: [prova, finestra]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: msi-release
+          path: rilascio
+      - name: Crea la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL: ${{ inputs.pubblica }}
+        run: |
+          set -euo pipefail
+          ver="$(python3 -c 'import json; print(json.load(open("msi/pacchetti.json"))["versione"])')"
+          [[ "$REL" =~ ^msi-v[0-9]+\.[0-9]+\.[0-9]+$ && "$REL" == "msi-v$ver" ]] || { echo "release $REL diversa da msi-v$ver"; exit 1; }
+          if gh release view "$REL" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$REL esiste gia': non la riscrivo"; exit 1; fi
+          (cd rilascio && sha256sum -c SHA256SUMS.txt)
+          gh release create "$REL" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MSI unico ${ver}" \
+            --notes "MSI unico ${ver}, costruito e provato su Windows in questo giro. Impronte in SHA256SUMS.txt." \
+            rilascio/*.msi rilascio/SHA256SUMS.txt
+          { echo "## Release $REL"; cat rilascio/SHA256SUMS.txt; } >> "$GITHUB_STEP_SUMMARY"

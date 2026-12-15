@@ -1,4 +1,4 @@
-# GENERATO dalla console (master/app/giro_pc.py, GIRO_PS, commit 778042b del ramo lavoro-83 di fastmedia-assistenza-remota) con
+# GENERATO dalla console (master/app/giro_pc.py, GIRO_PS, ramo lavoro-84-msi-3-0-8 di fastmedia-assistenza-remota) con
 # __MASTER__ = http://127.0.0.1:8800 (console finta delle prove) e __SEDE_ID__ = 1. Non modificare a mano: rigenerare.
 # Fastmedia Assistenza Remota - controllo giornaliero del PC (lavoro 09). Gira come SYSTEM (Utilita' di pianificazione).
 # Manda alla console i dati del PC. Se un amministratore ha deciso una versione nuova di RustDesk, la installa:
@@ -9,11 +9,30 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$master = 'http://127.0.0.1:8800'; $sede = 1
+# lavoro 84 (Decisione 96): versione di questo script. Lo script e' lo stesso su tutti i PC; console e numero del server
+# stanno in giro.json accanto (cartella di SYSTEM). Si aggiorna da solo, solo dalle release del nostro GitHub (sotto).
+$giroVer = 1
+$master = 'http://127.0.0.1:8800'; $sede = '1'
 $dir = "$env:windir\System32\config\systemprofile\AppData\Local\Fastmedia"
 $log = Join-Path $dir "giro.log"
 function Scrivi($t) { try { Add-Content -LiteralPath $log -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $t) } catch {} }
 try { if ((Get-Item -LiteralPath $log -ErrorAction Stop).Length -gt 200KB) { Remove-Item -LiteralPath $log -Force } } catch {}
+function Collegato($p) { try { $i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; return [bool]($i.Attributes -band [IO.FileAttributes]::ReparsePoint) } catch { return $false } }
+$gjFile = Join-Path $dir "giro.json"
+if ($master.StartsWith('__') -or $sede.StartsWith('__')) {
+  # script uguale per tutti: i dati del PC da giro.json (mai da un collegamento)
+  try {
+    if (Collegato $gjFile) { throw "giro.json e' un collegamento" }
+    $gj = Get-Content -LiteralPath $gjFile -Raw -ErrorAction Stop | ConvertFrom-Json
+    if ("$($gj.master)" -cmatch '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$') { $master = "$($gj.master)" }   # http: demo e prove
+    if ("$($gj.sede)" -cmatch '^[0-9]{1,9}$') { $sede = "$($gj.sede)" }
+  } catch {}
+  if ($master.StartsWith('__') -or $sede.StartsWith('__')) { Scrivi "manca giro.json: niente da fare (rilanciare il comando dell'accesso diretto)"; return }
+} else {
+  # script col nome della console dentro (comando o MSI): scrive giro.json per quando si aggiornera' a quello uguale per tutti.
+  # Sempre, non solo se manca: un PC passato a un altro server col comando deve avere i dati del server di adesso
+  try { if (-not (Collegato $dir) -and -not (Collegato $gjFile)) { [IO.File]::WriteAllText($gjFile, (@{ master = $master; sede = $sede } | ConvertTo-Json -Compress)) } } catch {}
+}
 $segFile = Join-Path $dir "pc-segreto.txt"
 $exe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
 # lavoro 59: col programma col marchio si leggono i dati da FastmediaAssistenza (lavoro 83: e si aggiorna quello)
@@ -112,8 +131,24 @@ function Manda($corpo) {
   return Invoke-RestMethod -Method Post -Uri "$master/api/pc/giro" -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($j)) -TimeoutSec 120
 }
 try {
-  $risp = Manda @{ sede = $sede; id = $id; segreto = $seg; sistema = 'windows'; versione = $verRD; formato = $(if ($msi) { 'msi' } else { 'exe' }); programma = $(if ($conMarchio) { 'FastmediaAssistenza' } else { 'RustDesk' }); release = $relFm; info = $info; programmi = $prog }
+  $risp = Manda @{ sede = $sede; giro = $giroVer; id = $id; segreto = $seg; sistema = 'windows'; versione = $verRD; formato = $(if ($msi) { 'msi' } else { 'exe' }); programma = $(if ($conMarchio) { 'FastmediaAssistenza' } else { 'RustDesk' }); release = $relFm; info = $info; programmi = $prog }
 } catch { Scrivi "console non raggiungibile o richiesta rifiutata: $($_.Exception.Message) $($_.ErrorDetails.Message)"; return }
+# lavoro 84: script nuovo per il prossimo giro. Solo dalle release giro-vN del nostro GitHub (indirizzo scritto qui), solo con
+# l'impronta che dice la console, mai una versione piu' vecchia; si sostituisce dopo il controllo, mai dentro un collegamento
+try {
+  $sr = "$($risp.script.release)"; $ss = "$($risp.script.sha256)"
+  if ($sr -cmatch '^giro-v([0-9]{1,4})\z' -and [int]$matches[1] -gt $giroVer -and $ss -cmatch '^[0-9a-fA-F]{64}\z') {
+    $me = Join-Path $dir "giro.ps1"
+    $nuovo = Join-Path $dir "giro.ps1.nuovo"
+    if ((Collegato $dir) -or (Collegato $me)) { throw "cartella o script collegati altrove" }
+    if (-not (Test-Path -LiteralPath $gjFile)) { throw "manca giro.json: lo script nuovo non saprebbe a che console parlare" }
+    Remove-Item -LiteralPath $nuovo -Force -ErrorAction SilentlyContinue
+    Invoke-WebRequest -Uri "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$sr/giro.ps1" -OutFile $nuovo -UseBasicParsing -TimeoutSec 120
+    if ((Get-FileHash -LiteralPath $nuovo -Algorithm SHA256).Hash -ne $ss.ToUpper()) { Remove-Item -LiteralPath $nuovo -Force -ErrorAction SilentlyContinue; throw "impronta diversa" }
+    Move-Item -LiteralPath $nuovo -Destination $me -Force
+    Scrivi "script del controllo aggiornato a $sr (vale dal prossimo giro)"
+  }
+} catch { Scrivi "script del controllo non aggiornato: $($_.Exception.Message)" }
 $v = "$($risp.versione)"
 if ($conMarchio) {
   # lavoro 83: aggiornamento di FastmediaAssistenza. Mai la versione di RustDesk qui: il PC resta FastmediaAssistenza
@@ -121,7 +156,7 @@ if ($conMarchio) {
   if (-not $rel) { Scrivi "dati mandati (FastmediaAssistenza $verRD $relFm)"; return }
   function EsitoFm($stato, $det) {
     Scrivi "aggiornamento di FastmediaAssistenza a $($rel): $stato $det"
-    try { Manda @{ sede = $sede; id = $id; segreto = $seg; sistema = 'windows'; versione = (VersioneRD); programma = 'FastmediaAssistenza'; release = (LeggiRelease); esito = @{ stato = $stato; versione = $rel; dettaglio = "$det" } } | Out-Null } catch {}
+    try { Manda @{ sede = $sede; giro = $giroVer; id = $id; segreto = $seg; sistema = 'windows'; versione = (VersioneRD); programma = 'FastmediaAssistenza'; release = (LeggiRelease); esito = @{ stato = $stato; versione = $rel; dettaglio = "$det" } } | Out-Null } catch {}
   }
   $nuova = VersioneRel $rel
   if (-not $nuova) { $rel = ""; EsitoFm 'errore' 'release non valida'; return }
@@ -176,7 +211,7 @@ if ($conMarchio) {
 if (-not $v) { Scrivi "dati mandati (RustDesk $verRD)"; return }
 function Esito($stato, $det) {
   Scrivi "aggiornamento a $($v): $stato $det"
-  try { Manda @{ sede = $sede; id = $id; segreto = $seg; sistema = 'windows'; versione = (VersioneRD); esito = @{ stato = $stato; versione = $v; dettaglio = "$det" } } | Out-Null } catch {}
+  try { Manda @{ sede = $sede; giro = $giroVer; id = $id; segreto = $seg; sistema = 'windows'; versione = (VersioneRD); esito = @{ stato = $stato; versione = $v; dettaglio = "$det" } } | Out-Null } catch {}
 }
 # solo cifre ASCII e niente a capo in fondo (in .NET \d accetta anche altre cifre e $ accetta un a capo finale)
 if ($v -cnotmatch '^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\z') { $v = ""; Esito 'errore' 'versione non valida'; return }
