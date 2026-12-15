@@ -622,6 +622,12 @@ switch ($env:CASO) {
   $gj = Get-Content -Raw "$giroDir\giro.json" -EA SilentlyContinue | ConvertFrom-Json
   Esito "primo giro: scritto giro.json coi dati del PC, mandato giro = 1" ($gj.master -eq 'http://127.0.0.1:8800' -and "$($gj.sede)" -eq '1' -and @(Ricevuti giro)[-1].giro -eq 1) "$($gj | ConvertTo-Json -Compress)"
 
+  Write-Host "----- giro.json di un altro server (PC spostato col comando): lo script col nome dentro lo riscrive -----"
+  [IO.File]::WriteAllText("$giroDir\giro.json", '{"master":"http://127.0.0.1:8800","sede":"9"}')
+  Risposte $si; Lancia-Giro
+  $gj = Get-Content -Raw "$giroDir\giro.json" -EA SilentlyContinue | ConvertFrom-Json
+  Esito "giro.json riscritto coi dati di adesso (sede 1)" ("$($gj.sede)" -eq '1') "$($gj | ConvertTo-Json -Compress)"
+
   Write-Host "----- impronta sbagliata: lo script resta quello di prima -----"
   $prima = (Get-FileHash "$giroDir\giro.ps1").Hash
   $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v3"; sha256 = ("0" * 64) } }; Risposte $x; Lancia-Giro

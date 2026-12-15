@@ -26,9 +26,10 @@ if ($master.StartsWith('__') -or $sede.StartsWith('__')) {
     if ("$($gj.sede)" -cmatch '^[0-9]{1,9}$') { $sede = "$($gj.sede)" }
   } catch {}
   if ($master.StartsWith('__') -or $sede.StartsWith('__')) { Scrivi "manca giro.json: niente da fare (rilanciare il comando dell'accesso diretto)"; return }
-} elseif (-not (Test-Path -LiteralPath $gjFile)) {
-  # script col nome della console dentro (comando o MSI): scrive giro.json per quando si aggiornera' a quello uguale per tutti
-  try { if (-not (Collegato $dir)) { [IO.File]::WriteAllText($gjFile, (@{ master = $master; sede = $sede } | ConvertTo-Json -Compress)) } } catch {}
+} else {
+  # script col nome della console dentro (comando o MSI): scrive giro.json per quando si aggiornera' a quello uguale per tutti.
+  # Sempre, non solo se manca: un PC passato a un altro server col comando deve avere i dati del server di adesso
+  try { if (-not (Collegato $dir) -and -not (Collegato $gjFile)) { [IO.File]::WriteAllText($gjFile, (@{ master = $master; sede = $sede } | ConvertTo-Json -Compress)) } } catch {}
 }
 $segFile = Join-Path $dir "pc-segreto.txt"
 $exe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"
@@ -138,6 +139,7 @@ try {
     $me = Join-Path $dir "giro.ps1"
     $nuovo = Join-Path $dir "giro.ps1.nuovo"
     if ((Collegato $dir) -or (Collegato $me)) { throw "cartella o script collegati altrove" }
+    if (-not (Test-Path -LiteralPath $gjFile)) { throw "manca giro.json: lo script nuovo non saprebbe a che console parlare" }
     Remove-Item -LiteralPath $nuovo -Force -ErrorAction SilentlyContinue
     Invoke-WebRequest -Uri "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$sr/giro.ps1" -OutFile $nuovo -UseBasicParsing -TimeoutSec 120
     if ((Get-FileHash -LiteralPath $nuovo -Algorithm SHA256).Hash -ne $ss.ToUpper()) { Remove-Item -LiteralPath $nuovo -Force -ErrorAction SilentlyContinue; throw "impronta diversa" }
