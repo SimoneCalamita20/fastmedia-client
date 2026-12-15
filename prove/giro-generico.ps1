@@ -22,7 +22,7 @@ if ($master.StartsWith('__') -or $sede.StartsWith('__')) {
   try {
     if (Collegato $gjFile) { throw "giro.json e' un collegamento" }
     $gj = Get-Content -LiteralPath $gjFile -Raw -ErrorAction Stop | ConvertFrom-Json
-    if ("$($gj.master)" -cmatch '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$') { $master = "$($gj.master)" }
+    if ("$($gj.master)" -cmatch '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$') { $master = "$($gj.master)" }   # http: demo e prove
     if ("$($gj.sede)" -cmatch '^[0-9]{1,9}$') { $sede = "$($gj.sede)" }
   } catch {}
   if ($master.StartsWith('__') -or $sede.StartsWith('__')) { Scrivi "manca giro.json: niente da fare (rilanciare il comando dell'accesso diretto)"; return }
