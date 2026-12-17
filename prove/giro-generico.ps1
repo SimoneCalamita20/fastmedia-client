@@ -93,8 +93,8 @@ $id = (Lancia $(if ($ripiego) { $fm } else { $exe }) '--get-id') -replace '[^0-9
 if (-not $id) { try { $id = ((Get-Content -LiteralPath (Join-Path $dir "pc-id.txt") -Raw) -replace '[^0-9]', '') } catch {} }
 # ------------------------------------------------------------------ lavoro 90: RustDesk fermo e ripiego
 function TogliRustDesk {
-  # come il comando: RustDesk messo col suo MSI si toglie con msiexec (con «--uninstall» aprirebbe una finestra che da SYSTEM non vede
-  # nessuno); se no con «--uninstall». Poi si aspetta che il servizio sparisca (al massimo un minuto)
+  # come il comando: RustDesk messo col suo MSI si toglie con msiexec (con "--uninstall" aprirebbe una finestra che da SYSTEM non vede
+  # nessuno); se no con "--uninstall". Poi si aspetta che il servizio sparisca (al massimo un minuto)
   $msiRd = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object {
     $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' -and $_.GetValue('WindowsInstaller') -eq 1 -and $_.GetValue('DisplayName') -eq 'RustDesk' } | ForEach-Object { $_.PSChildName })
   try {
@@ -140,7 +140,7 @@ function CopiaConfig {
   }
 }
 function Collegamenti {
-  # un solo collegamento «Assistenza Fastmedia» (Decisioni 78-79), ora verso RustDesk con l'icona Fastmedia; via quelli messi da RustDesk
+  # un solo collegamento "Assistenza Fastmedia" (Decisioni 78-79), ora verso RustDesk con l'icona Fastmedia; via quelli messi da RustDesk
   try {
     $sh = New-Object -ComObject WScript.Shell; $ico = Join-Path $env:ProgramData "Fastmedia\fastmedia.ico"
     $menu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"; $desk = Join-Path $env:PUBLIC "Desktop"
@@ -182,7 +182,7 @@ function Riaccendi {
   Collegamenti
 }
 function Password {
-  # password permanente nuova, come il comando: «Done!» = salvata dal servizio; se non scrive niente si guarda il file del servizio
+  # password permanente nuova, come il comando: "Done!" = salvata dal servizio; se non scrive niente si guarda il file del servizio
   $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789".ToCharArray()
   $b = New-Object byte[] 20; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
   $pw = -join ($b | ForEach-Object { $chars[$_ % $chars.Length] })
@@ -314,8 +314,8 @@ function Manda($corpo) {
   return Invoke-RestMethod -Method Post -Uri "$master/api/pc/giro" -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($j)) -TimeoutSec 120
 }
 $corpo = @{ sede = $sede; giro = $giroVer; id = $id; segreto = $seg; sistema = 'windows'; versione = $verRD; formato = $(if ($msi) { 'msi' } else { 'exe' }); programma = $(if ($conMarchio) { 'FastmediaAssistenza' } else { 'RustDesk' }); release = $relFm; info = $info; programmi = $prog }
-# lavoro 90: col ripiego la console riceve il motivo (riga in «Installazioni non riuscite») e la password nuova di RustDesk; se RustDesk
-# non c'era chiede versione e impronte per installarlo (risposta «ufficiale»)
+# lavoro 90: col ripiego la console riceve il motivo (riga in "Installazioni non riuscite") e la password nuova di RustDesk; se RustDesk
+# non c'era chiede versione e impronte per installarlo (risposta "ufficiale")
 if ($motivoRipiego) { $corpo.ripiego = @{ motivo = $motivoRipiego; password = $pwNuova } } elseif ($ripiego) { $corpo.ufficiale = $true }
 try {
   $risp = Manda $corpo
