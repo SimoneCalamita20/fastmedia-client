@@ -9,7 +9,7 @@ on:
         description: "Release da creare se le prove passano (es. msi-v3.0.8), vuoto = solo prove"
         default: ""
   push:
-    branches: [msi-unico, finestra, msi-3.0.5, lavoro-80, lavoro-81, lavoro-84]
+    branches: [msi-unico, finestra, msi-3.0.5, lavoro-80, lavoro-81, lavoro-84, lavoro-90]
     paths: ["msi/**", "prove/msi-unico.ps1", "prove/sicurezza.ps1", "prove/console-msi.py", "prove/nomi-msi.py", "prove/vecchio.wxs", "prove/prepara-prova.ps1", "prove/finestra.ps1", "prove/api-finta.py", "prove/collegamenti.ps1", "prove/giro.ps1", "prove/giro-generico.ps1", ".github/workflows/msi.yml"]
 permissions:
   contents: read
@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato, giro-marchio, giro-fm3-fm4, giro-rustdesk, giro-script]
+        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-antivirus, marchio-antivirus-password, marchio-vuoto-antivirus, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato, giro-marchio, giro-fm3-fm4, giro-rustdesk, giro-script]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
