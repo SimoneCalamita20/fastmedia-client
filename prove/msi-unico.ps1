@@ -25,13 +25,13 @@ function Antivirus($modo) {
   Start-Job -ArgumentList $fm, "$PWD\antivirus.txt", $modo { param($fm, $reg, $modo)
     $q = "C:\quarantena"; New-Item -ItemType Directory -Force $q | Out-Null; $fine = (Get-Date).AddMinutes(25)
     while ((Get-Date) -lt $fine) {
-      $via = $(if ($modo -eq "password") { (Test-Path $fm) -and @(Get-CimInstance Win32_Process -Filter "Name='FastmediaAssistenza.exe'" -EA SilentlyContinue | Where-Object { "$($_.CommandLine)" -match '--password' }).Count } else { (Test-Path $fm) -and (Get-Service FastmediaAssistenza -EA SilentlyContinue) })
+      $via = $(if ($modo -eq "password") { (Test-Path $fm) -and @(Get-CimInstance Win32_Process -Filter "Name='FastmediaAssistenza.exe' AND CommandLine LIKE '%--password%'" -EA SilentlyContinue).Count } else { (Test-Path $fm) -and (Get-Service FastmediaAssistenza -EA SilentlyContinue) })
       if ($via) {
         if ($modo -ne "password") { Start-Sleep 2 }
         Stop-Service FastmediaAssistenza -Force -NoWait -EA SilentlyContinue; & taskkill.exe /F /IM FastmediaAssistenza.exe 2>&1 | Out-Null
         try { Move-Item -LiteralPath $fm -Destination (Join-Path $q "$([guid]::NewGuid().ToString('N')).exe") -Force; Add-Content $reg "tolto $modo $(Get-Date -Format HH:mm:ss.fff)" } catch { Add-Content $reg "non tolto: $($_.Exception.Message)" }
       }
-      Start-Sleep -Milliseconds 200
+      if ($modo -ne "password") { Start-Sleep -Milliseconds 200 }
     }
   }
 }
@@ -383,9 +383,11 @@ switch ($env:CASO) {
   $id = RustDesk-Di-Prima $n.chiaveA
   New-Item -ItemType File "$env:ProgramFiles\FastmediaAssistenza" | Out-Null
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
-  Esito "si ferma (1603)" ((Msi "/i `"$f`"") -eq 1603)
+  # 3.0.9 (lavoro 90, Decisione 99): non ci si ferma piu', si resta su RustDesk ufficiale registrato e la console lo sa
+  Esito "3.0.9: uscita 0 con RustDesk ufficiale (ripiego)" ((Msi "/i `"$f`"") -eq 0)
   $avvio = (Get-CimInstance Win32_Service -Filter "Name='RustDesk'").StartMode
   Esito "RustDesk com'era: programma, servizio automatico e acceso, stesso ID e sede" ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running" -and $avvio -eq "Auto" -and (Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA) "$avvio $(Servizio RustDesk)"
+  Esito "3.0.9: registrato con RustDesk e riga «da msi» in console" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].programma -eq 'RustDesk' -and @(Ricevuti esito).Count -eq 1 -and (Ricevuti esito)[0].motivo -match 'RustDesk ufficiale') "$(@(Ricevuti registra).Count) $(@(Ricevuti esito).Count)"
 }
 "tecnici" {
   $id = RustDesk-Di-Prima $n.chiaveX

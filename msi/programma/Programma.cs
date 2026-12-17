@@ -214,6 +214,7 @@ namespace Fastmedia
                 Sis.Scrivi("RustDesk era fermo e disattivato e FastmediaAssistenza non c'e': lo riaccendo");
                 RiaccendiUfficiale();
             }
+            if (fmPerche == "") SeSparito();
             if (fmPerche == "")
             {
                 CreaServizioSeManca();
@@ -223,6 +224,7 @@ namespace Fastmedia
                 id = togliUfficiale ? AspettaIdVecchio() : Sis.LeggiId(exe, 15);
                 if (PuoRipiegare() && (!File.Exists(FmExe) || id == ""))
                     fmPerche = File.Exists(FmExe) ? "il programma non risponde (ID non letto)" : "il programma e' sparito subito dopo l'installazione";
+                if (fmPerche == "") SeSparito();
             }
             if (fmPerche == "") ControllaId(id);
             if (sede != null) Ricorda(sede.Testo);
@@ -232,9 +234,10 @@ namespace Fastmedia
                 try
                 {
                     if (!AccessoDiretto(sede) && PuoRipiegare())
-                        fmPerche = File.Exists(FmExe) ? "password non salvata da FastmediaAssistenza" : "il programma e' sparito mentre si impostava la password";
+                        fmPerche = File.Exists(FmExe) ? "password non salvata o ID non letto da FastmediaAssistenza" : "il programma e' sparito mentre si impostava la password";
                 }
                 catch (Exception e) { Sis.Scrivi("accesso diretto non riuscito: " + Sis.TestoErrore(e)); }
+            if (fmPerche == "") SeSparito();
             if (fmPerche == "" && PuoRipiegare())
             {
                 // ultimo controllo prima di fermare RustDesk: FastmediaAssistenza c'e' e gira
@@ -501,6 +504,15 @@ namespace Fastmedia
             return !tecnici && togliUfficiale && File.Exists(RdExe) && Sis.Servizio(RD) != null && (migra || !File.Exists(FmExe));
         }
 
+        /// <summary>3.0.9: FastmediaAssistenza sparito (antivirus) dove non c'e' un RustDesk da rimettere (PC senza programmi): ci si
+        /// ferma (1603) e la console lo sa, invece di dire «fatto» con il PC senza programma di assistenza.</summary>
+        private static void SeSparito()
+        {
+            if (app != FM || File.Exists(FmExe) || PuoRipiegare()) return;
+            if (togliUfficiale) RimettiUfficiale();   // per esempio tecnici: RustDesk fermato dal passaggio torna com'era
+            throw new Fermo("FastmediaAssistenza non c'e' piu' dopo l'installazione (tolto dall'antivirus?) e qui non si puo' passare a RustDesk ufficiale (PC senza RustDesk o MSI dei tecnici). Aggiungere la regola Kaspersky (docs/kaspersky.md) e riaprire l'MSI, o usare il comando dell'accesso diretto.");
+        }
+
         private static bool RdDisattivato()
         {
             try
@@ -661,7 +673,7 @@ namespace Fastmedia
             var pw = PasswordCasuale();
             var file = Sis.RoamingServizio.Select(r => Path.Combine(r, app, "config", app + ".toml")).ToArray();
             var salvata = false; var detto = "";
-            for (var k = 0; k < 4 && !salvata; k++)
+            for (var k = 0; k < 4 && !salvata && File.Exists(exe); k++)   // 3.0.9: programma sparito (antivirus) = inutile riprovare
             {
                 // «Done!» = il servizio ha salvato la password; se non scrive niente si guarda se il suo file e' cambiato
                 Sis.AspettaServizio(app);
@@ -673,9 +685,13 @@ namespace Fastmedia
                 if (!salvata) Sis.Scrivi("La password non risulta salvata da " + app + " (" + detto + "), riprovo");
             }
             if (!salvata) { Sis.Scrivi(app + " non ha salvato la password: non la comunico alla console (non funzionerebbe). Riapri l'MSI tra qualche minuto o avvisa Fastmedia."); return false; }
+            // 3.0.9: programma sparito durante la password (antivirus): il file del servizio puo' essere cambiato lo stesso, ma la
+            // password non vale niente (giro 50116830071: registrato due volte, FastmediaAssistenza e poi RustDesk)
+            if (!File.Exists(exe)) { Sis.Scrivi(app + " e' sparito mentre si impostava la password: non la comunico alla console"); return false; }
             Sis.RiavviaServizio(app);
             Sis.Pausa(2);
             var id = Sis.LeggiId(exe, 15);
+            if (id == "") { Sis.Scrivi(app + " non dice il suo ID: non registro il PC in console"); return false; }   // 3.0.9
             var segreto = Regex.Replace(Sis.LeggiFile(FileSegreto), "[^A-Za-z0-9_-]", "");
             // «script»: la console puo' aggiungere lo script del controllo giornaliero, solo se e' acceso per quel cliente
             var r2 = Sis.Chiama("/api/pc/registra", new { code = sede.Codice, id = id, password = pw, hostname = Environment.MachineName, old_id = "", segreto = segreto, info = Dati.Raccogli(), script = "msi", programma = app }, 100);

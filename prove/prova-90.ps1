@@ -58,7 +58,9 @@ function Antivirus($modo = "subito") {
     }
     while ((Get-Date) -lt $fine) {
       if ($modo -eq "password") {
-        if ((Test-Path $fm) -and @(Get-CimInstance Win32_Process -Filter "Name='FastmediaAssistenza.exe'" -EA SilentlyContinue | Where-Object { "$($_.CommandLine)" -match '--password' }).Count) { Togli "alla password" }
+        # filtro nella query e niente pausa: il «--password» dura meno di un secondo (giro 50117018450: non visto)
+        if ((Test-Path $fm) -and @(Get-CimInstance Win32_Process -Filter "Name='FastmediaAssistenza.exe' AND CommandLine LIKE '%--password%'" -EA SilentlyContinue).Count) { Togli "alla password" }
+        continue
       } elseif ($modo -eq "aggiornamento") {
         $si = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'FastmediaAssistenza%'" -EA SilentlyContinue | Where-Object { "$($_.CommandLine)" -match '--silent-install' }).Count
         if ($si) { if (-not $visto) { Add-Content $reg "visto --silent-install $(Get-Date -Format HH:mm:ss.fff)" }; $visto = $true }
