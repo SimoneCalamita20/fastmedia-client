@@ -13,6 +13,28 @@ function Ricevuti($p) { @(Get-Content ricevuti.jsonl -EA SilentlyContinue | ForE
 function Risposte($h) { [IO.File]::WriteAllText("$PWD\risposte.json", ($h | ConvertTo-Json -Depth 5)) }
 function Chiave($app) { $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\$app\config\$($app)2.toml" -EA SilentlyContinue; [regex]::Match("$t", "(?m)^\s*key\s*=\s*['""]([^'""]*)").Groups[1].Value }
 function Servizio($s) { "$((Get-Service $s -EA SilentlyContinue).Status)" }
+# 3.0.9 (lavoro 90, Decisione 99): passando a FastmediaAssistenza RustDesk resta installato ma fermo e disattivato, senza vassoio
+# all'avvio di Windows, col segno del passaggio (data UTC e ID); lo toglie il controllo giornaliero dal giorno dopo
+$segnoFermo = "$env:ProgramData\Fastmedia\rustdesk-fermo.txt"; $vassoio = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\RustDesk Tray.lnk"
+function Fermo-Rd { (Test-Path $rd) -and (Servizio RustDesk) -eq "Stopped" -and "$((Get-Service RustDesk -EA SilentlyContinue).StartType)" -eq "Disabled" -and -not @(Get-Process rustdesk -EA SilentlyContinue).Count -and -not (Test-Path $vassoio) }
+function Segno-Fermo($id) { "$(Get-Content -Raw $segnoFermo -EA SilentlyContinue)" -match "^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ $id" }
+function Stato-Rd { "$(Servizio RustDesk)/$((Get-Service RustDesk -EA SilentlyContinue).StartType) programma $(Test-Path $rd) vassoio $(Test-Path $vassoio) segno '$(Get-Content -Raw $segnoFermo -EA SilentlyContinue)'" }
+# finto antivirus (lavoro 90, come Kaspersky il 17/12/2026): subito = appena c'e' FastmediaAssistenza.exe col suo servizio; password =
+# alla prima «--password». Ferma il servizio, chiude i processi e sposta il file in C:\quarantena
+function Antivirus($modo) {
+  Start-Job -ArgumentList $fm, "$PWD\antivirus.txt", $modo { param($fm, $reg, $modo)
+    $q = "C:\quarantena"; New-Item -ItemType Directory -Force $q | Out-Null; $fine = (Get-Date).AddMinutes(25)
+    while ((Get-Date) -lt $fine) {
+      $via = $(if ($modo -eq "password") { (Test-Path $fm) -and @(Get-CimInstance Win32_Process -Filter "Name='FastmediaAssistenza.exe' AND CommandLine LIKE '%--password%'" -EA SilentlyContinue).Count } else { (Test-Path $fm) -and (Get-Service FastmediaAssistenza -EA SilentlyContinue) })
+      if ($via) {
+        if ($modo -ne "password") { Start-Sleep 2 }
+        Stop-Service FastmediaAssistenza -Force -NoWait -EA SilentlyContinue; & taskkill.exe /F /IM FastmediaAssistenza.exe 2>&1 | Out-Null
+        try { Move-Item -LiteralPath $fm -Destination (Join-Path $q "$([guid]::NewGuid().ToString('N')).exe") -Force; Add-Content $reg "tolto $modo $(Get-Date -Format HH:mm:ss.fff)" } catch { Add-Content $reg "non tolto: $($_.Exception.Message)" }
+      }
+      if ($modo -ne "password") { Start-Sleep -Milliseconds 200 }
+    }
+  }
+}
 function Prodotti { @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -like 'Fastmedia*' -and $_.WindowsInstaller -eq 1 }) }
 function Msi($argomenti) {
   $script:giro++; $prima = @(Get-Content $log -EA SilentlyContinue).Count
@@ -225,11 +247,14 @@ switch ($env:CASO) {
   Esito "passaggio a FastmediaAssistenza: uscita 0" ((Msi "/i `"$f`"") -eq 0)
   Esito "stesso ID ($id)" ((Id $fm) -eq $id)
   Esito "nel profilo degli utenti SYSTEM non ha scritto niente" ((Test-Path "$altro\RustDesk\config\RustDesk_prova.toml") -and -not (Test-Path "$altro\FastmediaAssistenza")) (@(Get-ChildItem -Recurse "$altro\FastmediaAssistenza" -EA SilentlyContinue | % Name) -join ', ')
-  Esito "RustDesk tolto, FastmediaAssistenza acceso e collegato" (-not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
+  Esito "3.0.9: RustDesk fermo e disattivato (non tolto), FastmediaAssistenza acceso e collegato" ((Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA) (Stato-Rd)
+  Esito "3.0.9: segno del passaggio con data e ID" (Segno-Fermo $id) (Stato-Rd)
+  $d1 = Get-Content -Raw $segnoFermo
   Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
   Esito "un solo collegamento, apre FastmediaAssistenza" (Uno-Solo $fm) (Testo-Collegamenti)
   $g = File-Msi "Fastmedia-Assistenza.msi" "$a (2).msi"
-  Esito "poi l'MSI col RustDesk ufficiale: non lo mette accanto" ((Msi "/i `"$g`"") -eq 0 -and -not (Test-Path $rd) -and (Id $fm) -eq $id)
+  Esito "3.0.9: di nuovo l'MSI col marchio: RustDesk resta fermo, data del segno uguale, registrato" ((Msi "/i `"$f`"") -eq 0 -and (Fermo-Rd) -and (Get-Content -Raw $segnoFermo) -eq $d1 -and (Id $fm) -eq $id -and @(Ricevuti registra).Count -eq 2) (Stato-Rd)
+  Esito "poi l'MSI col RustDesk ufficiale: non lo riaccende accanto" ((Msi "/i `"$g`"") -eq 0 -and (Fermo-Rd) -and (Id $fm) -eq $id) (Stato-Rd)
   Esito "disinstallazione: resta (ha preso il posto del programma del cliente), col suo collegamento" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm) -and (Uno-Solo $fm)) (Testo-Collegamenti)
 }
 "marchio-rdmsi" {
@@ -244,16 +269,55 @@ switch ($env:CASO) {
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   $t0 = Get-Date; $u = Msi "/i `"$f`""; $sec = [int]((Get-Date) - $t0).TotalSeconds
   Esito "passaggio a FastmediaAssistenza: uscita 0, in meno di 2 minuti ($sec s)" ($u -eq 0 -and $sec -lt 120) "$u, $sec s"
-  $att = Get-ScheduledTask -TaskName "Fastmedia Assistenza - togli RustDesk" -EA SilentlyContinue
-  Write-Host "  attivita' subito dopo l'MSI: $(if ($att) { "c'e' (batteria: $($att.Settings.DisallowStartIfOnBatteries)/$($att.Settings.StopIfGoingOnBatteries), $($att.Principal.UserId), $($att.Triggers.CimClass.CimClassName))" } else { "gia' finita" })"
-  Esito "attivita' (se c'e' ancora) anche a batteria, ad ogni avvio, come SYSTEM" (-not $att -or (-not $att.Settings.DisallowStartIfOnBatteries -and -not $att.Settings.StopIfGoingOnBatteries -and $att.Principal.UserId -match 'SYSTEM|S-1-5-18' -and @($att.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }).Count -eq 1)) $(if ($att) { "c'e': $($att.Settings.DisallowStartIfOnBatteries) $($att.Settings.StopIfGoingOnBatteries) $($att.Principal.UserId) $($att.Triggers.CimClass.CimClassName)" } else { "gia' finita" })
-  Esito "file XML dell'attivita' cancellato" (-not (Test-Path "$env:ProgramData\Fastmedia\togli-rustdesk.xml"))
   Esito "stesso ID ($id), FastmediaAssistenza acceso e collegato" ((Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
-  for ($i = 0; $i -lt 60 -and (@(& $rdMsi).Count -or (Test-Path $rd)); $i++) { Start-Sleep 10 }
-  Esito "dopo la fine dell'MSI RustDesk sparisce da solo (programma, servizio, voce in App installate)" (-not @(& $rdMsi).Count -and -not (Test-Path $rd) -and -not (Servizio RustDesk)) "$(@(& $rdMsi).Count) $(Test-Path $rd) $(Servizio RustDesk)"
-  Esito "l'attivita' che l'ha tolto e il suo file non ci sono piu'" (-not (Get-ScheduledTask -TaskName "Fastmedia Assistenza - togli RustDesk" -EA SilentlyContinue) -and -not (Test-Path "$env:ProgramData\Fastmedia\togli-rustdesk.cmd"))
+  # 3.0.9 (lavoro 90): niente piu' attivita' «togli RustDesk»: RustDesk del suo MSI resta fermo, lo toglie il controllo giornaliero (msiexec /x)
+  Start-Sleep 30
+  Esito "3.0.9: RustDesk del suo MSI resta installato, fermo e disattivato, col segno" ((Fermo-Rd) -and @(& $rdMsi).Count -eq 1 -and (Segno-Fermo $id)) (Stato-Rd)
+  Esito "3.0.9: nessuna attivita' «togli RustDesk»" (-not (Get-ScheduledTask -TaskName "Fastmedia Assistenza - togli RustDesk" -EA SilentlyContinue) -and -not (Test-Path "$env:ProgramData\Fastmedia\togli-rustdesk.cmd"))
   Esito "FastmediaAssistenza ancora acceso, stesso ID, un solo collegamento" ((Servizio FastmediaAssistenza) -eq "Running" -and (Id $fm) -eq $id -and (Uno-Solo $fm)) (Testo-Collegamenti)
   Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
+}
+"marchio-antivirus" {
+  # 3.0.9 (lavoro 90, Decisione 99): l'antivirus toglie FastmediaAssistenza appena installato -> RustDesk ufficiale riacceso con il
+  # suo ID, collegato alla sede, password e registrazione; la console lo sa (riga con la regola Kaspersky)
+  $id = RustDesk-Di-Prima $n.chiaveA
+  $av = Antivirus "subito"
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  $u = Msi "/i `"$f`""; Start-Sleep 5; Stop-Job $av; Get-Content antivirus.txt -EA SilentlyContinue | ForEach-Object { Write-Host "  antivirus: $_" }
+  Esito "il finto antivirus ha tolto FastmediaAssistenza.exe" ((Get-Content antivirus.txt -EA SilentlyContinue) -match '^tolto')
+  Esito "uscita 0 (c'e' RustDesk ufficiale)" ($u -eq 0) $u
+  Esito "RustDesk ufficiale acceso (automatico), stesso ID, collegato alla sede, col vassoio, senza segno" ((Servizio RustDesk) -eq "Running" -and "$((Get-Service RustDesk).StartType)" -eq "Automatic" -and (Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA -and (Test-Path $vassoio) -and -not (Test-Path $segnoFermo)) (Stato-Rd)
+  $r = @(Ricevuti registra); $e = @(Ricevuti esito)
+  Esito "registrato una volta, con RustDesk, lo stesso ID e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].programma -eq 'RustDesk' -and $r[0].password.Length -eq 20) ($r | ConvertTo-Json -Compress -Depth 2).Substring(0, 200)
+  Esito "alla console una riga «da msi» con la regola Kaspersky" ($e.Count -eq 1 -and $e[0].da -eq 'msi' -and $e[0].motivo -match 'RustDesk ufficiale' -and $e[0].motivo -match 'kaspersky' -and $e[0].code -eq $n.codiceA) ($e | ConvertTo-Json -Compress)
+  Esito "resti di FastmediaAssistenza tolti (servizio, cartella, voce in App installate, segno della release)" (-not (Get-Service FastmediaAssistenza -EA SilentlyContinue) -and -not (Test-Path (Split-Path $fm)) -and -not (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FastmediaAssistenza') -and -not (Segno))
+  Esito "un solo collegamento, apre RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
+  # riaperto con l'antivirus ancora attivo: di nuovo RustDesk acceso e registrato
+  $av = Antivirus "subito"; $u = Msi "/i `"$f`""; Start-Sleep 5; Stop-Job $av
+  Esito "riaperto con l'antivirus: uscita 0, RustDesk acceso, stesso ID, seconda registrazione" ($u -eq 0 -and (Servizio RustDesk) -eq "Running" -and (Id $rd) -eq $id -and @(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].programma -eq 'RustDesk') (Stato-Rd)
+}
+"marchio-antivirus-password" {
+  # come sul PC del 17/12/2026: l'antivirus toglie il programma quando gli si imposta la password -> RustDesk prima di fermarlo per sempre
+  $id = RustDesk-Di-Prima $n.chiaveA
+  $av = Antivirus "password"
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  $u = Msi "/i `"$f`""; Start-Sleep 5; Stop-Job $av; Get-Content antivirus.txt -EA SilentlyContinue | ForEach-Object { Write-Host "  antivirus: $_" }
+  Esito "il finto antivirus ha tolto FastmediaAssistenza.exe alla password" ((Get-Content antivirus.txt -EA SilentlyContinue) -match '^tolto password')
+  Esito "uscita 0, RustDesk ufficiale acceso, stesso ID, collegato alla sede" ($u -eq 0 -and (Servizio RustDesk) -eq "Running" -and "$((Get-Service RustDesk).StartType)" -eq "Automatic" -and (Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA) (Stato-Rd)
+  $r = @(Ricevuti registra); $e = @(Ricevuti esito)
+  Esito "registrato solo con RustDesk (password di 20 caratteri)" ($r.Count -eq 1 -and $r[0].programma -eq 'RustDesk' -and $r[0].id -eq $id -and $r[0].password.Length -eq 20) "$($r.Count) $($r | % programma)"
+  Esito "alla console una riga «da msi» col motivo della password" ($e.Count -eq 1 -and $e[0].motivo -match 'kaspersky' -and $e[0].motivo -match 'password') ($e | ConvertTo-Json -Compress)
+  Esito "un solo collegamento, apre RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
+}
+"marchio-vuoto-antivirus" {
+  # PC senza niente e antivirus: nel pacchetto col marchio non c'e' RustDesk ufficiale da mettere al suo posto. Si ferma (1603) e
+  # la console lo sa (Domanda del lavoro 90: oggi il PC resta senza programma, si usa il comando che installa RustDesk)
+  $av = Antivirus "subito"
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  $u = Msi "/i `"$f`""; Start-Sleep 5; Stop-Job $av
+  $e = @(Ricevuti esito)
+  Esito "PC vuoto con l'antivirus: si ferma (1603) e la console lo sa" ($u -eq 1603 -and $e.Count -eq 1 -and $e[0].da -eq 'msi') "$u $($e | ConvertTo-Json -Compress)"
+  Esito "nessun programma acceso (situazione da coprire col comando: Domanda del lavoro 90)" (-not (Test-Path $rd) -and (Servizio FastmediaAssistenza) -ne "Running") "$(Servizio FastmediaAssistenza)"
 }
 "marchio-id-diverso" {
   # 3.0.4 (voce msi-unico-id-presto): RustDesk con un ID che non e' quello della scheda di rete. La 3.0.3 si fermava al primo lancio 2 volte su 3
@@ -266,7 +330,7 @@ switch ($env:CASO) {
   Esito "RustDesk con un ID diverso da quello della scheda di rete ($id0 -> $id)" ($id -eq $nuovo) "$nuovo, $id"
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
   Esito "al primo lancio: uscita 0" ((Msi "/i `"$f`"") -eq 0)
-  Esito "stesso ID ($id), RustDesk tolto, FastmediaAssistenza acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and (Servizio FastmediaAssistenza) -eq "Running")
+  Esito "stesso ID ($id), RustDesk fermo e disattivato, FastmediaAssistenza acceso" ((Id $fm) -eq $id -and (Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running") (Stato-Rd)
   Esito "registrato con lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id)
 }
 "marchio-profili" {
@@ -310,7 +374,7 @@ switch ($env:CASO) {
   # in console si accende «Passa a FastmediaAssistenza»: MSI ufficiale gia' sul PC, poi quello col marchio (stessa versione)
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"; Esito "MSI ufficiale: uscita 0" ((Msi "/i `"$f`"") -eq 0); $id = Id $rd
   $g = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a (1).msi"
-  Esito "MSI col marchio sopra quello ufficiale: passa, stesso ID, una voce sola" ((Msi "/i `"$g`"") -eq 0 -and (Id $fm) -eq $id -and -not (Test-Path $rd) -and @(Prodotti).Count -eq 1)
+  Esito "MSI col marchio sopra quello ufficiale: passa, stesso ID, RustDesk fermo, una voce sola" ((Msi "/i `"$g`"") -eq 0 -and (Id $fm) -eq $id -and (Fermo-Rd) -and @(Prodotti).Count -eq 1) (Stato-Rd)
   Esito "servizio acceso e collegato" ((Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.chiaveA)
   Esito "passando da un MSI all'altro il collegamento resta uno" (Uno-Solo $fm) (Testo-Collegamenti)
 }
@@ -319,9 +383,11 @@ switch ($env:CASO) {
   $id = RustDesk-Di-Prima $n.chiaveA
   New-Item -ItemType File "$env:ProgramFiles\FastmediaAssistenza" | Out-Null
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
-  Esito "si ferma (1603)" ((Msi "/i `"$f`"") -eq 1603)
+  # 3.0.9 (lavoro 90, Decisione 99): non ci si ferma piu', si resta su RustDesk ufficiale registrato e la console lo sa
+  Esito "3.0.9: uscita 0 con RustDesk ufficiale (ripiego)" ((Msi "/i `"$f`"") -eq 0)
   $avvio = (Get-CimInstance Win32_Service -Filter "Name='RustDesk'").StartMode
   Esito "RustDesk com'era: programma, servizio automatico e acceso, stesso ID e sede" ((Test-Path $rd) -and (Servizio RustDesk) -eq "Running" -and $avvio -eq "Auto" -and (Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA) "$avvio $(Servizio RustDesk)"
+  Esito "3.0.9: registrato con RustDesk e riga «da msi» in console" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].programma -eq 'RustDesk' -and @(Ricevuti esito).Count -eq 1 -and (Ricevuti esito)[0].motivo -match 'RustDesk ufficiale') "$(@(Ricevuti registra).Count) $(@(Ricevuti esito).Count)"
 }
 "tecnici" {
   $id = RustDesk-Di-Prima $n.chiaveX
@@ -334,16 +400,16 @@ switch ($env:CASO) {
   $id = RustDesk-Di-Prima $n.chiaveX
   $f = File-Msi "Fastmedia-Tecnici-marchio.msi" "Fastmedia-Tecnici-marchio-licensed-$($n.solo).msi"
   Esito "tecnici col marchio sopra RustDesk: uscita 0, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and -not (Test-Path ricevuti.jsonl))
-  Esito "stesso ID, RustDesk tolto, servizio acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm)"
+  Esito "stesso ID, RustDesk fermo e disattivato, servizio acceso" ((Id $fm) -eq $id -and (Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm) $(Stato-Rd)"
   $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config\FastmediaAssistenza2.toml"
   Esito "server della sede Fastmedia e console come server API" ((Chiave FastmediaAssistenza) -eq $n.chiaveA -and $t -match "api-server = 'https://console.prova.invalid'")
   Esito "un solo collegamento, niente Hub" ((Uno-Solo $fm) -and -not (Test-Path "$menu\Fastmedia Hub.url")) (Testo-Collegamenti)
   $u = File-Msi "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-RustDesk-Tecnici-licensed-$($n.solo).msi"
-  Esito "poi l'MSI dei tecnici col RustDesk ufficiale: si ferma, non mette due programmi" ((Msi "/i `"$u`"") -eq 1603 -and -not (Test-Path $rd) -and (Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and @(Prodotti).Count -eq 1)
+  Esito "poi l'MSI dei tecnici col RustDesk ufficiale: si ferma, non mette due programmi" ((Msi "/i `"$u`"") -eq 1603 -and (Fermo-Rd) -and (Id $fm) -eq $id -and (Servizio FastmediaAssistenza) -eq "Running" -and @(Prodotti).Count -eq 1)
   # tornare indietro come dice la pagina: via il pacchetto e il programma, poi l'MSI di oggi
   Esito "disinstallato il pacchetto: il programma resta (ha preso il posto di RustDesk)" ((Msi "/x $((Prodotti)[0].PSChildName)") -eq 0 -and (Test-Path $fm))
   $x = Start-Process $fm "--uninstall" -PassThru; for ($i = 0; $i -lt 60 -and (Test-Path $fm); $i++) { Start-Sleep 2 }
-  Esito "poi si torna a RustDesk" (-not (Test-Path $fm) -and (Msi "/i `"$u`"") -eq 0 -and (Servizio RustDesk) -eq "Running" -and (Chiave RustDesk) -eq $n.chiaveA)
+  Esito "poi si torna a RustDesk (3.0.9: quello fermo si riaccende, automatico, col vassoio, segno tolto)" (-not (Test-Path $fm) -and (Msi "/i `"$u`"") -eq 0 -and (Servizio RustDesk) -eq "Running" -and "$((Get-Service RustDesk).StartType)" -eq "Automatic" -and (Test-Path $vassoio) -and -not (Test-Path $segnoFermo) -and (Chiave RustDesk) -eq $n.chiaveA) (Stato-Rd)
   Esito "tornati a RustDesk: il collegamento resta uno" (Uno-Solo $rd) (Testo-Collegamenti)
 }
 "system" {
@@ -394,7 +460,7 @@ switch ($env:CASO) {
   $id = RustDesk-Di-Prima $n.chiaveX
   $f = File-Msi "Fastmedia-Tecnici-marchio.msi" "Fastmedia-Tecnici.msi"
   Esito "tecnici col nome corto (Fastmedia-Tecnici.msi): uscita 0, niente domande alla console" ((Msi "/i `"$f`"") -eq 0 -and -not (Test-Path ricevuti.jsonl))
-  Esito "stesso ID, RustDesk tolto, FastmediaAssistenza acceso" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm)"
+  Esito "stesso ID, RustDesk fermo e disattivato, FastmediaAssistenza acceso" ((Id $fm) -eq $id -and (Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running") "$id $(Id $fm) $(Stato-Rd)"
   $t = Get-Content -Raw "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\FastmediaAssistenza\config\FastmediaAssistenza2.toml"
   Esito "server Fastmedia scritto nell'MSI, console come server API" ((Chiave FastmediaAssistenza) -eq $n.fmChiave -and $t -match "custom-rendezvous-server = '$([regex]::Escape($n.fmHost))'" -and $t -match "api-server = '$([regex]::Escape($n.fmConsole))'") $t
   Esito "nel nostro registro: server Fastmedia dell'MSI" (Select-String -Path $log -SimpleMatch "uso il server Fastmedia ($($n.fmHost))" -Quiet)
@@ -450,7 +516,7 @@ switch ($env:CASO) {
   Esito "RustDesk 1.5.3 installato e acceso (ID $id, versione $v)" ($id.Length -ge 8 -and $v -like "1.5.3*" -and (Servizio RustDesk) -eq "Running") $v
   $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
   Esito "passaggio col nome corto: uscita 0" ((Msi "/i `"$f`"") -eq 0)
-  Esito "stesso ID ($id), RustDesk tolto, FastmediaAssistenza acceso sul server Fastmedia" ((Id $fm) -eq $id -and -not (Test-Path $rd) -and -not (Servizio RustDesk) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.fmChiave) "$(Id $fm)"
+  Esito "stesso ID ($id), RustDesk fermo e disattivato, FastmediaAssistenza acceso sul server Fastmedia" ((Id $fm) -eq $id -and (Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Chiave FastmediaAssistenza) -eq $n.fmChiave) "$(Id $fm)"
   Esito "FastmediaAssistenza $($pacchetti.marchio.release) (RustDesk $($pacchetti.marchio.versione))" ((Get-Content -Raw "$env:ProgramData\Fastmedia\programma-release.txt").Trim() -eq $pacchetti.marchio.release -and "$((Get-Item $fm).VersionInfo.ProductVersion)" -like "$($pacchetti.marchio.versione)*") "$((Get-Item $fm).VersionInfo.ProductVersion)"
   Esito "registrato col codice e lo stesso ID" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq $id -and (Ricevuti registra)[0].code -eq $n.codiceA)
   Esito "un solo collegamento, apre FastmediaAssistenza" (Uno-Solo $fm) (Testo-Collegamenti)
@@ -602,14 +668,14 @@ switch ($env:CASO) {
 }
 "giro-script" {
   # lavoro 84 (Decisione 96): controllo ogni 6 ore e script che si aggiorna da solo. Le release «giro-vN» di prova sono file
-  # locali serviti dalla console finta; nella copia dello script cambia solo l'indirizzo (come in giro-marchio).
+  # locali serviti dalla console finta (lavoro 90: lo script del codice e' giro-v2, qui si prova v3 e v4); nella copia dello script cambia solo l'indirizzo (come in giro-marchio).
   $g = [IO.File]::ReadAllText("$PWD\prove\giro.ps1").Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$rel/', 'http://127.0.0.1:8800/rel/$rel/').Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/$sr/', 'http://127.0.0.1:8800/rel/$sr/')
   $gen = [IO.File]::ReadAllBytes("$PWD\prove\giro-generico.ps1")
-  $txt2 = [Text.Encoding]::UTF8.GetString($gen, 3, $gen.Length - 3).Replace('$giroVer = 1', '$giroVer = 2').Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/', 'http://127.0.0.1:8800/rel/')
+  $txt2 = [Text.Encoding]::UTF8.GetString($gen, 3, $gen.Length - 3).Replace('$giroVer = 2', '$giroVer = 3').Replace('https://github.com/SimoneCalamita20/fastmedia-client/releases/download/', 'http://127.0.0.1:8800/rel/')
   New-Item -ItemType Directory -Force rel-prova | Out-Null
-  [IO.File]::WriteAllText("$PWD\rel-prova\giro-v2.exe", $txt2, (New-Object Text.UTF8Encoding $true))
-  $sha2 = (Get-FileHash "rel-prova\giro-v2.exe" -Algorithm SHA256).Hash
-  [IO.File]::WriteAllText("$PWD\rel-prova\giro-v3.exe", $txt2.Replace('$giroVer = 2', '$giroVer = 3'), (New-Object Text.UTF8Encoding $true))
+  [IO.File]::WriteAllText("$PWD\rel-prova\giro-v3.exe", $txt2, (New-Object Text.UTF8Encoding $true))
+  $sha2 = (Get-FileHash "rel-prova\giro-v3.exe" -Algorithm SHA256).Hash
+  [IO.File]::WriteAllText("$PWD\rel-prova\giro-v4.exe", $txt2.Replace('$giroVer = 3', '$giroVer = 4'), (New-Object Text.UTF8Encoding $true))
   $x = $si.Clone(); $x["registra"] = @{ ok = $true; segreto = "segretofintodiprova12345"; giro = $true; giro_script = $g }; Risposte $x
   $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
   Esito "MSI col controllo giornaliero: uscita 0" ((Msi "/i `"$f`"") -eq 0 -and (Giro-Info) -match 'giro\.ps1') (Giro-Info)
@@ -620,7 +686,7 @@ switch ($env:CASO) {
   $tr = @($t.Triggers | Where-Object { $_.Repetition.Interval -eq 'PT6H' })
   Esito "attivita': ogni 6 ore (con ritardo a caso) e all'avvio" ($tr.Count -eq 1 -and $tr[0].RandomDelay -eq 'PT30M' -and @($t.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }).Count -eq 1) (($t.Triggers | ForEach-Object { "$($_.CimClass.CimClassName) $($_.Repetition.Interval) $($_.RandomDelay)" }) -join '; ')
   $gj = Get-Content -Raw "$giroDir\giro.json" -EA SilentlyContinue | ConvertFrom-Json
-  Esito "primo giro: scritto giro.json coi dati del PC, mandato giro = 1" ($gj.master -eq 'http://127.0.0.1:8800' -and "$($gj.sede)" -eq '1' -and @(Ricevuti giro)[-1].giro -eq 1) "$($gj | ConvertTo-Json -Compress)"
+  Esito "primo giro: scritto giro.json coi dati del PC, mandato giro = 2 (lavoro 90)" ($gj.master -eq 'http://127.0.0.1:8800' -and "$($gj.sede)" -eq '1' -and @(Ricevuti giro)[-1].giro -eq 2) "$($gj | ConvertTo-Json -Compress)"
 
   Write-Host "----- giro.json di un altro server (PC spostato col comando): lo script col nome dentro lo riscrive -----"
   [IO.File]::WriteAllText("$giroDir\giro.json", '{"master":"http://127.0.0.1:8800","sede":"9"}')
@@ -630,18 +696,18 @@ switch ($env:CASO) {
 
   Write-Host "----- impronta sbagliata: lo script resta quello di prima -----"
   $prima = (Get-FileHash "$giroDir\giro.ps1").Hash
-  $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v3"; sha256 = ("0" * 64) } }; Risposte $x; Lancia-Giro
+  $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v4"; sha256 = ("0" * 64) } }; Risposte $x; Lancia-Giro
   Esito "impronta sbagliata: script uguale, niente file lasciato" ((Get-FileHash "$giroDir\giro.ps1").Hash -eq $prima -and -not (Test-Path "$giroDir\giro.ps1.nuovo") -and (Select-String -Path $giroLog -SimpleMatch "non aggiornato: impronta diversa" -Quiet))
 
   Write-Host "----- release valida e piu' nuova -----"
-  $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v2"; sha256 = $sha2 } }; Risposte $x; Lancia-Giro
-  Esito "giro-v2: scaricato, impronta giusta, sostituito" ((Get-FileHash "$giroDir\giro.ps1").Hash -eq $sha2 -and (Select-String -Path $giroLog -SimpleMatch "aggiornato a giro-v2" -Quiet))
+  $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = @{ release = "giro-v3"; sha256 = $sha2 } }; Risposte $x; Lancia-Giro
+  Esito "giro-v3: scaricato, impronta giusta, sostituito" ((Get-FileHash "$giroDir\giro.ps1").Hash -eq $sha2 -and (Select-String -Path $giroLog -SimpleMatch "aggiornato a giro-v3" -Quiet))
   Risposte $si; Lancia-Giro
-  Esito "al giro dopo gira lo script nuovo, uguale per tutti, coi dati da giro.json" (@(Ricevuti giro)[-1].giro -eq 2 -and @(Ricevuti giro)[-1].sede -eq '1') "$(@(Ricevuti giro)[-1].giro)"
+  Esito "al giro dopo gira lo script nuovo, uguale per tutti, coi dati da giro.json" (@(Ricevuti giro)[-1].giro -eq 3 -and @(Ricevuti giro)[-1].sede -eq '1') "$(@(Ricevuti giro)[-1].giro)"
 
   Write-Host "----- mai indietro e release non valide -----"
   $nS = @(Scaricati).Count
-  foreach ($bad in @(@{ release = "giro-v1"; sha256 = $sha2 }, @{ release = "giro-v9;calc"; sha256 = $sha2 }, @{ release = "../giro-v9"; sha256 = $sha2 })) {
+  foreach ($bad in @(@{ release = "giro-v2"; sha256 = $sha2 }, @{ release = "giro-v9;calc"; sha256 = $sha2 }, @{ release = "../giro-v9"; sha256 = $sha2 })) {
     $x = $si.Clone(); $x["giro"] = @{ ok = $true; script = $bad }; Risposte $x; Lancia-Giro
   }
   Esito "versione piu' vecchia o nome strano: niente scaricato, script uguale" (@(Scaricati).Count -eq $nS -and (Get-FileHash "$giroDir\giro.ps1").Hash -eq $sha2)

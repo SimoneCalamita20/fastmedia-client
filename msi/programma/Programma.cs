@@ -30,6 +30,11 @@ namespace Fastmedia
         private static readonly string SegnoRelease = Path.Combine(Sis.Stato, "programma-release.txt");
         private static readonly string SegnoConfig = Path.Combine(Sis.Stato, "configurazione-sede.txt");
         private static readonly string FileSegreto = Path.Combine(Sis.CartellaSegreta, "pc-segreto.txt");
+        // 3.0.9 (lavoro 90, Decisione 99): RustDesk lasciato fermo al passaggio a FastmediaAssistenza. Il segno (data UTC e ID, scritto
+        // una volta sola) lo legge il controllo giornaliero: dal giorno dopo toglie RustDesk se FastmediaAssistenza funziona
+        private static readonly string SegnoFermo = Path.Combine(Sis.Stato, "rustdesk-fermo.txt");
+        // RustDesk 1.5.5 si avvia con Windows solo con questo collegamento (provato su Windows, lavoro 90)
+        private static readonly string Vassoio = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "RustDesk Tray.lnk");
         private const string AttivitaGiro = "Fastmedia Assistenza - controllo giornaliero";
         private const string ChiaveRegistro = @"SOFTWARE\Fastmedia\Assistenza";
 
@@ -194,25 +199,55 @@ namespace Fastmedia
             if (sede == null && (File.Exists(RdExe) || File.Exists(FmExe)))
             { Sis.Scrivi("Pacchetto senza sede: un programma di assistenza c'e' gia', non lo tocco"); return; }
 
-            var installatoOra = InstallaProgramma();
+            // 3.0.9 (lavoro 90, Decisione 99): se FastmediaAssistenza non si puo' usare (tolto dall'antivirus, ID non letto, password non
+            // salvata, programma che non parte) e RustDesk c'e', si torna a RustDesk ufficiale come fa il comando: riacceso con il suo ID,
+            // collegato al server, password, registrazione e riga in «Installazioni non riuscite». RustDesk si ferma per sempre solo alla
+            // fine, dopo la password e la registrazione di FastmediaAssistenza, e non si disinstalla (lo toglie il giro il giorno dopo)
+            var installatoOra = false; var fmPerche = "";
+            try { installatoOra = InstallaProgramma(); }
+            catch (Fermo e) { if (!PuoRipiegare()) throw; fmPerche = e.Message; }
             var cfg = sede == null ? "" : sede.Config();
-            CreaServizioSeManca();
-            Sis.AspettaServizio(app);
-            if (Sis.Servizio(app) == null) Sis.Scrivi("servizio " + app + " assente anche dopo l'installazione: la password non si potra' salvare");
-            if (sede != null && (installatoOra || Sis.LeggiFile(SegnoConfig) != cfg))
+            var id = "";
+            if (fmPerche == "" && app == RD && File.Exists(RdExe) && !File.Exists(FmExe) && RdDisattivato())
             {
-                Sis.Scrivi("Collego il programma al server " + sede.Host);
-                Sis.Leggi(exe, "--config " + cfg);
-                Sis.Pausa(2);
-                Sis.RiavviaServizio(app);
-                File.WriteAllText(SegnoConfig, cfg);
+                // RustDesk lasciato fermo da un passaggio di prima e FastmediaAssistenza che non c'e' piu': si riaccende
+                Sis.Scrivi("RustDesk era fermo e disattivato e FastmediaAssistenza non c'e': lo riaccendo");
+                RiaccendiUfficiale();
             }
-            var id = togliUfficiale ? AspettaIdVecchio() : Sis.LeggiId(exe, 15);
-            FinePassaggio(id);
+            if (fmPerche == "") SeSparito();
+            if (fmPerche == "")
+            {
+                CreaServizioSeManca();
+                Sis.AspettaServizio(app);
+                if (Sis.Servizio(app) == null) Sis.Scrivi("servizio " + app + " assente anche dopo l'installazione: la password non si potra' salvare");
+                if (sede != null && (installatoOra || Sis.LeggiFile(SegnoConfig) != cfg)) Configura(sede, cfg);
+                id = togliUfficiale ? AspettaIdVecchio() : Sis.LeggiId(exe, 15);
+                if (PuoRipiegare() && (!File.Exists(FmExe) || id == ""))
+                    fmPerche = File.Exists(FmExe) ? "il programma non risponde (ID non letto)" : "il programma e' sparito subito dopo l'installazione";
+                if (fmPerche == "") SeSparito();
+            }
+            if (fmPerche == "") ControllaId(id);
             if (sede != null) Ricorda(sede.Testo);
-            if (sede != null && sede.Codice != "" && !tecnici)
+            var conAccesso = sede != null && sede.Codice != "" && !tecnici;
+            if (fmPerche == "" && conAccesso)
                 // se la rete non c'e' il programma resta installato: si riapre l'MSI o si usa il comando della console
-                try { AccessoDiretto(sede); } catch (Exception e) { Sis.Scrivi("accesso diretto non riuscito: " + Sis.TestoErrore(e)); }
+                try
+                {
+                    if (!AccessoDiretto(sede) && PuoRipiegare())
+                        fmPerche = File.Exists(FmExe) ? "password non salvata o ID non letto da FastmediaAssistenza" : "il programma e' sparito mentre si impostava la password";
+                }
+                catch (Exception e) { Sis.Scrivi("accesso diretto non riuscito: " + Sis.TestoErrore(e)); }
+            if (fmPerche == "") SeSparito();
+            if (fmPerche == "" && PuoRipiegare())
+            {
+                // ultimo controllo prima di fermare RustDesk: FastmediaAssistenza c'e' e gira
+                Sis.AspettaServizio(FM);
+                var s = Sis.Servizio(FM);
+                if (!File.Exists(FmExe) || s == null || s.Status != System.ServiceProcess.ServiceControllerStatus.Running)
+                    fmPerche = File.Exists(FmExe) ? "il servizio di FastmediaAssistenza non parte" : "il programma e' sparito dopo la registrazione";
+            }
+            if (fmPerche != "") Ripiego(sede, cfg, fmPerche, conAccesso);
+            else Parcheggia();
             Collegamenti();
             if (sede == null) Sis.Scrivi("Installato senza sede: per collegarlo usa il comando dell'accesso diretto o l'MSI della pagina download");
             Sis.Scrivi("Fatto. ID di questo computer: " + Sis.LeggiId(exe, 3));
@@ -452,6 +487,81 @@ namespace Fastmedia
             Sis.Chiudi("rustdesk");
         }
 
+        private static void Configura(Sede sede, string cfg)
+        {
+            Sis.Scrivi("Collego il programma al server " + sede.Host);
+            Sis.Leggi(exe, "--config " + cfg);
+            Sis.Pausa(2);
+            Sis.RiavviaServizio(app);
+            File.WriteAllText(SegnoConfig, cfg);
+        }
+
+        /// <summary>3.0.9: si puo' tornare a RustDesk ufficiale? Solo nel passaggio da RustDesk (c'e' ancora, col suo servizio) e se
+        /// FastmediaAssistenza l'ha messo questo MSI o non c'e' piu'. FastmediaAssistenza che c'era gia' e c'e' ancora resta com'e'
+        /// (Decisione 99, punto 5); un pacchetto rovinato (impronta diversa) si ferma prima di toccare RustDesk.</summary>
+        private static bool PuoRipiegare()
+        {
+            return !tecnici && togliUfficiale && File.Exists(RdExe) && Sis.Servizio(RD) != null && (migra || !File.Exists(FmExe));
+        }
+
+        /// <summary>3.0.9: FastmediaAssistenza sparito (antivirus) dove non c'e' un RustDesk da rimettere (PC senza programmi): ci si
+        /// ferma (1603) e la console lo sa, invece di dire «fatto» con il PC senza programma di assistenza.</summary>
+        private static void SeSparito()
+        {
+            if (app != FM || File.Exists(FmExe) || PuoRipiegare()) return;
+            if (togliUfficiale) RimettiUfficiale();   // per esempio tecnici: RustDesk fermato dal passaggio torna com'era
+            throw new Fermo("FastmediaAssistenza non c'e' piu' dopo l'installazione (tolto dall'antivirus?) e qui non si puo' passare a RustDesk ufficiale (PC senza RustDesk o MSI dei tecnici). Aggiungere la regola Kaspersky (docs/kaspersky.md) e riaprire l'MSI, o usare il comando dell'accesso diretto.");
+        }
+
+        private static bool RdDisattivato()
+        {
+            try
+            {
+                using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = b.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + RD))
+                    return k != null && Convert.ToInt32(k.GetValue("Start") ?? 0) == 4;   // 4 = disattivato
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>RustDesk automatico e avviato, col vassoio all'avvio di Windows; via il segno del passaggio.</summary>
+        private static void RiaccendiUfficiale()
+        {
+            Sis.AvvioServizio(RD, true);
+            Sis.AvviaServizio(RD);
+            try { if (File.Exists(RdExe) && !File.Exists(Vassoio) && Directory.Exists(Path.GetDirectoryName(Vassoio))) Collegamento.Crea(Vassoio, RdExe, "RustDesk", "", "--tray"); }
+            catch (Exception e) { Sis.Scrivi("avvio automatico di RustDesk non rimesso: " + e.Message); }
+            Sis.Togli(SegnoFermo);
+        }
+
+        /// <summary>3.0.9: FastmediaAssistenza non si puo' usare. Via quello messo ora (mai due programmi con lo stesso ID), RustDesk
+        /// ufficiale riacceso con il suo ID, collegato al server, password e registrazione; la console lo sa (regola Kaspersky).</summary>
+        private static void Ripiego(Sede sede, string cfg, string perche, bool conAccesso)
+        {
+            var motivo = "Installato RustDesk ufficiale al posto di FastmediaAssistenza, probabilmente tolto dall'antivirus: aggiungere la regola Kaspersky (docs/kaspersky.md) e riaprire l'MSI. Motivo: " + perche;
+            Sis.Scrivi("ATTENZIONE: " + motivo);
+            Sis.FermaServizio(FM);
+            Sis.Chiudi(FM);
+            if (migra && File.Exists(FmExe)) { Sis.Disinstalla(FmExe); for (var i = 0; i < 60 && File.Exists(FmExe); i++) Sis.Pausa(2); }
+            if (migra) { foreach (var d in creati) Sis.TogliCartella(d); Sis.Togli(SegnoRelease); Sis.Togli(SegnoFm); }
+            if (!File.Exists(FmExe))
+            {
+                // resti di FastmediaAssistenza senza programma: servizio, voce in App installate, cartella
+                if (Sis.Servizio(FM) != null) Sis.Sc("delete " + FM);
+                try { using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)) b.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + FM, false); } catch (Exception) { }
+                Sis.TogliCartella(Path.GetDirectoryName(FmExe));
+                Sis.Togli(SegnoRelease); Sis.Togli(SegnoFm);
+            }
+            togliUfficiale = false; migra = false;
+            Usa(RD);
+            RiaccendiUfficiale();
+            if (sede != null) Configura(sede, cfg);
+            DiConsole(motivo);
+            if (!conAccesso) return;
+            try { if (!AccessoDiretto(sede)) Sis.Scrivi("RustDesk ufficiale acceso ma la password non e' stata salvata: riapri l'MSI tra qualche minuto o avvisa Fastmedia."); }
+            catch (Exception e) { Sis.Scrivi("accesso diretto non riuscito: " + Sis.TestoErrore(e)); }
+        }
+
         /// <summary>Da RustDesk a FastmediaAssistenza: la configurazione copiata col nome nuovo tiene lo stesso ID.</summary>
         private static void CopiaConfigurazione()
         {
@@ -483,8 +593,7 @@ namespace Fastmedia
                 foreach (var d in creati) Sis.TogliCartella(d);
                 Sis.Togli(SegnoRelease);
             }
-            Sis.AvvioServizio(RD, true);
-            Sis.AvviaServizio(RD);
+            RiaccendiUfficiale();
         }
 
         /// <summary>MSI 3.0.4 (voce msi-unico-id-presto): subito dopo il riavvio del servizio «--get-id» puo' dare per qualche secondo un
@@ -504,77 +613,36 @@ namespace Fastmedia
             return id;
         }
 
-        /// <summary>RustDesk si toglie solo adesso, e solo se l'ID e' rimasto lo stesso; altrimenti torna com'era.</summary>
-        private static void FinePassaggio(string id)
+        /// <summary>ID di FastmediaAssistenza diverso da quello di RustDesk: RustDesk torna com'era e ci si ferma (la console lo sa
+        /// dalla riga in «Installazioni non riuscite», DiConsole in Main).</summary>
+        private static void ControllaId(string id)
         {
             if (!togliUfficiale) return;
             if (id == "" || id != idVecchio)
             {
                 RimettiUfficiale();
-                throw new Fermo("Dopo il passaggio a FastmediaAssistenza l'ID non e' piu' quello di prima (" + idVecchio + ", ora " + id + "): rimesso RustDesk com'era. Avvisa Fastmedia.");
+                togliUfficiale = false;
+                throw new Fermo("Dopo il passaggio a FastmediaAssistenza l'ID non e' piu' quello di RustDesk (" + idVecchio + ", ora " + id + "): rimesso RustDesk com'era, PC non registrato. Avvisa Fastmedia.");
             }
-            togliUfficiale = false;   // da qui FastmediaAssistenza e' a posto: non si torna piu' indietro
-            if (!File.Exists(RdExe)) return;
-            Sis.Scrivi("Tolgo il RustDesk di prima (FastmediaAssistenza ha preso il suo posto con lo stesso ID)");
-            var msiRd = Sis.MsiRustDesk();
-            if (msiRd.Count > 0)
-            {
-                // 3.0.4 (voce msi-unico-rustdesk-msi): RustDesk messo col suo MSI. «--uninstall» apre una finestra che da SYSTEM non vede
-                // nessuno (la 3.0.3 aspettava 3 minuti e RustDesk restava) e due MSI insieme non si possono: RustDesk si ferma e si
-                // disattiva subito, e un'attivita' di Windows lo toglie in silenzio appena finisce questo MSI.
-                FermaUfficiale();
-                Sis.AvvioServizio(RD, false);
-                TogliDopo(msiRd);
-                Sis.AvviaServizio(app);
-                return;
-            }
-            Sis.Disinstalla(RdExe);
-            for (var i = 0; i < 30 && Sis.Servizio(RD) != null; i++) Sis.Pausa(2);
-            if (Sis.Servizio(RD) != null) Sis.Scrivi("RustDesk non si e' disinstallato: resta fermo e disattivato");
-            Sis.AvviaServizio(app);
         }
 
-        private const string AttivitaTogli = "Fastmedia Assistenza - togli RustDesk";
-
-        /// <summary>Attivita' di Windows (SYSTEM) che disinstalla i prodotti MSI dati appena Windows Installer e' libero (1618 = un'altra
-        /// installazione in corso: si riprova ogni 30 secondi per 20 minuti al massimo), poi cancella se stessa e il suo file.</summary>
-        private static void TogliDopo(List<string> prodotti)
+        /// <summary>3.0.9 (lavoro 90, Decisione 99): FastmediaAssistenza e' a posto (stesso ID, password, registrazione). RustDesk non si
+        /// disinstalla piu' qui: resta installato ma fermo e disattivato, senza avvio automatico del vassoio. Il controllo giornaliero lo
+        /// toglie dal giorno dopo se FastmediaAssistenza funziona, se no lo riaccende.</summary>
+        private static void Parcheggia()
         {
-            try
-            {
-                var file = Path.Combine(Sis.Stato, "togli-rustdesk.cmd");   // cartella chiusa agli utenti normali (PreparaCartelle)
-                var righe = new List<string> { "@echo off" };
-                foreach (var g in prodotti.Where(x => Regex.IsMatch(x, "^\\{[0-9A-Fa-f-]{36}\\}$")))
-                {
-                    var e = "f" + righe.Count;
-                    righe.Add("set n=0");
-                    righe.Add(":" + e);
-                    righe.Add("\"%SystemRoot%\\System32\\msiexec.exe\" /x " + g + " /qn /norestart REBOOT=ReallySuppress");
-                    righe.Add("if \"%errorlevel%\"==\"1618\" if %n% LSS 40 (set /a n+=1 & ping -n 31 127.0.0.1 >nul & goto " + e + ")");
-                }
-                righe.Add("schtasks.exe /Delete /TN \"" + AttivitaTogli + "\" /F >nul 2>&1");
-                righe.Add("del \"%~f0\"");
-                File.WriteAllText(file, string.Join("\r\n", righe) + "\r\n");
-                var st = Path.Combine(Sis.Windows, "System32", "schtasks.exe");
-                // ad ogni avvio di Windows, non «una volta alle 00:00»: se il PC si spegne prima che abbia finito, riparte al riavvio
-                // (e si cancella da sola alla fine). Con un file XML e non con le opzioni di schtasks, che lascerebbe «solo con
-                // l'alimentazione» e «ferma se passa a batteria»: su un portatile a batteria RustDesk non si sarebbe mai tolto
-                var xml = Path.Combine(Sis.Stato, "togli-rustdesk.xml");
-                File.WriteAllText(xml, "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
-                    "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
-                    "  <Triggers><BootTrigger><Enabled>true</Enabled></BootTrigger></Triggers>\r\n" +
-                    "  <Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n" +
-                    "  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
-                    "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT1H</ExecutionTimeLimit>" +
-                    "<Enabled>true</Enabled></Settings>\r\n" +
-                    "  <Actions Context=\"Author\"><Exec><Command>" + System.Security.SecurityElement.Escape(file) + "</Command></Exec></Actions>\r\n" +
-                    "</Task>\r\n", Encoding.Unicode);   // UTF-16 con BOM, come dice la prima riga
-                try { Sis.Leggi(st, "/Create /TN \"" + AttivitaTogli + "\" /XML \"" + xml + "\" /F"); }
-                finally { try { File.Delete(xml); } catch (Exception) { } }
-                Sis.Leggi(st, "/Run /TN \"" + AttivitaTogli + "\"");
-                Sis.Scrivi("RustDesk (installato col suo MSI) fermo e disattivato: lo toglie l'attivita' \"" + AttivitaTogli + "\" appena finisce questo MSI");
-            }
-            catch (Exception e) { Sis.Scrivi("RustDesk resta fermo e disattivato (attivita' per toglierlo non creata: " + e.Message + ")"); }
+            if (!togliUfficiale) return;
+            togliUfficiale = false;   // da qui FastmediaAssistenza e' a posto: non si torna piu' indietro
+            if (!File.Exists(RdExe)) return;
+            Sis.Scrivi("RustDesk resta installato ma fermo e disattivato: lo toglie il controllo giornaliero dal giorno dopo, se FastmediaAssistenza funziona");
+            FermaUfficiale();
+            try { if (File.Exists(Vassoio) && Collegamento.Punta(Vassoio).Equals(RdExe, StringComparison.OrdinalIgnoreCase)) Sis.Togli(Vassoio); } catch (Exception) { }
+            // una volta sola: rilanciando l'MSI la data resta quella del primo passaggio (se no RustDesk non si toglierebbe mai). La
+            // cartella e' chiusa agli utenti normali (PreparaCartelle)
+            if (!(File.Exists(SegnoFermo) && Regex.IsMatch(Sis.LeggiFile(SegnoFermo), "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")))
+                try { Sis.Togli(SegnoFermo); File.WriteAllText(SegnoFermo, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) + " " + idVecchio); }
+                catch (Exception e) { Sis.Scrivi("segno del passaggio non scritto: " + e.Message); }
+            Sis.AvviaServizio(app);
         }
 
         private static void CreaServizioSeManca()
@@ -596,14 +664,16 @@ namespace Fastmedia
             return p.ToString();
         }
 
-        private static void AccessoDiretto(Sede sede)
+        /// <summary>Password permanente e registrazione in console. 3.0.9: false se la password non e' stata salvata (o manca il
+        /// servizio): con FastmediaAssistenza appena messo si torna a RustDesk ufficiale.</summary>
+        private static bool AccessoDiretto(Sede sede)
         {
             Sis.Scrivi("Attivo l'accesso diretto dei tecnici");
-            if (Sis.Servizio(app) == null) { Sis.Scrivi("servizio di " + app + " assente: accesso diretto non attivato, avvisa Fastmedia"); return; }
+            if (Sis.Servizio(app) == null) { Sis.Scrivi("servizio di " + app + " assente: accesso diretto non attivato, avvisa Fastmedia"); return false; }
             var pw = PasswordCasuale();
             var file = Sis.RoamingServizio.Select(r => Path.Combine(r, app, "config", app + ".toml")).ToArray();
             var salvata = false; var detto = "";
-            for (var k = 0; k < 4 && !salvata; k++)
+            for (var k = 0; k < 4 && !salvata && File.Exists(exe); k++)   // 3.0.9: programma sparito (antivirus) = inutile riprovare
             {
                 // «Done!» = il servizio ha salvato la password; se non scrive niente si guarda se il suo file e' cambiato
                 Sis.AspettaServizio(app);
@@ -614,10 +684,14 @@ namespace Fastmedia
                 else if (detto == "") { Sis.Pausa(3); salvata = !file.Select(File.GetLastWriteTimeUtc).SequenceEqual(prima); }
                 if (!salvata) Sis.Scrivi("La password non risulta salvata da " + app + " (" + detto + "), riprovo");
             }
-            if (!salvata) { Sis.Scrivi(app + " non ha salvato la password: non la comunico alla console (non funzionerebbe). Riapri l'MSI tra qualche minuto o avvisa Fastmedia."); return; }
+            if (!salvata) { Sis.Scrivi(app + " non ha salvato la password: non la comunico alla console (non funzionerebbe). Riapri l'MSI tra qualche minuto o avvisa Fastmedia."); return false; }
+            // 3.0.9: programma sparito durante la password (antivirus): il file del servizio puo' essere cambiato lo stesso, ma la
+            // password non vale niente (giro 50116830071: registrato due volte, FastmediaAssistenza e poi RustDesk)
+            if (!File.Exists(exe)) { Sis.Scrivi(app + " e' sparito mentre si impostava la password: non la comunico alla console"); return false; }
             Sis.RiavviaServizio(app);
             Sis.Pausa(2);
             var id = Sis.LeggiId(exe, 15);
+            if (id == "") { Sis.Scrivi(app + " non dice il suo ID: non registro il PC in console"); return false; }   // 3.0.9
             var segreto = Regex.Replace(Sis.LeggiFile(FileSegreto), "[^A-Za-z0-9_-]", "");
             // «script»: la console puo' aggiungere lo script del controllo giornaliero, solo se e' acceso per quel cliente
             var r2 = Sis.Chiama("/api/pc/registra", new { code = sede.Codice, id = id, password = pw, hostname = Environment.MachineName, old_id = "", segreto = segreto, info = Dati.Raccogli(), script = "msi", programma = app }, 100);
@@ -625,6 +699,7 @@ namespace Fastmedia
             if (nuovo != "") { Directory.CreateDirectory(Sis.CartellaSegreta); File.WriteAllText(FileSegreto, nuovo); }
             Sis.Scrivi("Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica");
             ControlloGiornaliero(Sis.Voce(r2, "giro") == "True" ? Sis.Voce(r2, "giro_script") : "", id);
+            return true;
         }
 
         /// <summary>Solo per i clienti che lo hanno acceso in console (spento di default): script leggibile accanto al
