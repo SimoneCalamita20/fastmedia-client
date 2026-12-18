@@ -19,6 +19,30 @@ $segnoFermo = "$env:ProgramData\Fastmedia\rustdesk-fermo.txt"; $vassoio = "$env:
 function Fermo-Rd { (Test-Path $rd) -and (Servizio RustDesk) -eq "Stopped" -and "$((Get-Service RustDesk -EA SilentlyContinue).StartType)" -eq "Disabled" -and -not @(Get-Process rustdesk -EA SilentlyContinue).Count -and -not (Test-Path $vassoio) }
 function Segno-Fermo($id) { "$(Get-Content -Raw $segnoFermo -EA SilentlyContinue)" -match "^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ $id" }
 function Stato-Rd { "$(Servizio RustDesk)/$((Get-Service RustDesk -EA SilentlyContinue).StartType) programma $(Test-Path $rd) vassoio $(Test-Path $vassoio) segno '$(Get-Content -Raw $segnoFermo -EA SilentlyContinue)'" }
+# 3.0.10 (lavoro 92, Decisione 101): PC dove il controllo giornaliero ha ripiegato su RustDesk (FastmediaAssistenza installato ma servizio
+# disattivato, segno del ripiego). Lo stato lo fa il controllo vero: giro-v3 della release pubblicata (impronta controllata), con il
+# servizio di FastmediaAssistenza rotto (percorso che non esiste, programma ancora li' con lo stesso ID), lanciato come SYSTEM
+$segnoRip = "$env:ProgramData\Fastmedia\ripiego-rustdesk.txt"
+function Stato-Fm { "$(Servizio FastmediaAssistenza)/$((Get-Service FastmediaAssistenza -EA SilentlyContinue).StartType) programma $(Test-Path $fm) segno del ripiego $(Test-Path $segnoRip)" }
+function Percorso-Fm($pp) { $r = Invoke-CimMethod -InputObject (Get-CimInstance Win32_Service -Filter "Name='FastmediaAssistenza'") -MethodName Change -Arguments @{ PathName = $pp }; Write-Host "  percorso del servizio di FastmediaAssistenza -> $pp (esito $($r.ReturnValue))" }
+function Ripiego-Del-Giro($id) {
+  $gd = Split-Path $segreto; $gs = Join-Path $gd "giro.ps1"
+  if (-not (Test-Path giro-v3.ps1)) { Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/giro-v3/giro.ps1" -OutFile giro-v3.ps1 -UseBasicParsing }
+  Esito "script del controllo giro-v3 della release vera (97647e37...)" ((Get-FileHash giro-v3.ps1 -Algorithm SHA256).Hash -eq '97647E37A2748B0F619194C159C48F367B855CE8EC3B8D324DDE1FA50F8DB1FA')
+  Copy-Item giro-v3.ps1 $gs -Force
+  [IO.File]::WriteAllText("$gd\giro.json", '{"master":"http://127.0.0.1:8800","sede":"1"}'); [IO.File]::WriteAllText("$gd\pc-id.txt", $id)
+  Stop-Service FastmediaAssistenza -Force
+  Percorso-Fm "C:\non-esiste\FastmediaAssistenza.exe --service"
+  $righe = @(Get-Content "$gd\giro.log" -EA SilentlyContinue).Count
+  $x = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$gs`""
+  Register-ScheduledTask -TaskName prova92giro -Action $x -User SYSTEM -RunLevel Highest -Force | Out-Null; Start-ScheduledTask prova92giro; Start-Sleep 3
+  for ($i = 0; $i -lt 300 -and (Get-ScheduledTask prova92giro).State -ne 'Ready'; $i++) { Start-Sleep 3 }
+  Write-Host "  giro: risultato $((Get-ScheduledTaskInfo prova92giro).LastTaskResult)"
+  @(Get-Content "$gd\giro.log" -EA SilentlyContinue | Select-Object -Skip $righe) | ForEach-Object { Write-Host "  giro.log | $_" }
+  Unregister-ScheduledTask prova92giro -Confirm:$false
+  Esito "giro-v3: ripiego su RustDesk (RustDesk Running/Automatic, FastmediaAssistenza Stopped/Disabled, segno del ripiego, stesso ID)" ((Servizio RustDesk) -eq "Running" -and "$((Get-Service RustDesk).StartType)" -eq "Automatic" -and (Servizio FastmediaAssistenza) -eq "Stopped" -and "$((Get-Service FastmediaAssistenza).StartType)" -eq "Disabled" -and (Test-Path $fm) -and (Test-Path $segnoRip) -and (Id $rd) -eq $id) "$(Stato-Rd) | $(Stato-Fm)"
+  Esito "giro-v3: alla console il ripiego (motivo e password)" (@(Ricevuti giro | Where-Object { $_.ripiego.motivo -match 'non parte' -and $_.ripiego.password.Length -eq 20 }).Count -ge 1)
+}
 # finto antivirus (lavoro 90, come Kaspersky il 17/12/2026): subito = appena c'e' FastmediaAssistenza.exe col suo servizio; password =
 # alla prima «--password». Ferma il servizio, chiude i processi e sposta il file in C:\quarantena
 function Antivirus($modo) {
@@ -723,6 +747,49 @@ switch ($env:CASO) {
   $r = @(Ricevuti giro)
   Esito "manda programma RustDesk, senza release" ($r.Count -ge 2 -and $r[-1].programma -eq 'RustDesk' -and -not $r[-1].release -and $r[-1].id -eq $id) "$($r[-1].programma) $($r[-1].release)"
   Esito "resta RustDesk: niente scaricato, niente FastmediaAssistenza, nessun esito" (-not (Test-Path $fm) -and -not (Get-Service FastmediaAssistenza -EA SilentlyContinue) -and -not @(Esiti-Giro).Count -and (Id $rd) -eq $id -and (Servizio RustDesk) -eq "Running" -and (Select-String -Path $giroLog -SimpleMatch "dati mandati (RustDesk" -Quiet))
+}
+"marchio-ripiego-giro" {
+  # 3.0.10 (lavoro 92, Decisione 101): PC ripiegato su RustDesk dal controllo giornaliero; causa tolta (servizio riparato, come la regola
+  # Kaspersky) e MSI col marchio riaperto -> FastmediaAssistenza riattivato e usato con lo stesso ID, RustDesk fermo (la 3.0.9 lo lasciava
+  # disattivato: PC senza programma acceso fino al giro dopo)
+  $id = RustDesk-Di-Prima $n.chiaveA
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  Esito "passaggio a FastmediaAssistenza: uscita 0, RustDesk fermo" ((Msi "/i `"$f`"") -eq 0 -and (Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Id $fm) -eq $id) (Stato-Rd)
+  $bin = (Get-CimInstance Win32_Service -Filter "Name='FastmediaAssistenza'").PathName
+  foreach ($giro2 in @($false, $true)) {
+    $cosa = $(if ($giro2) { "senza il file del segno (PC ripiegati da giro-v2)" } else { "col segno del ripiego (giro-v3)" })
+    Write-Host "----- $cosa -----"
+    Ripiego-Del-Giro $id
+    Percorso-Fm $bin
+    if ($giro2) { Remove-Item $segnoRip -Force }
+    Remove-Item ricevuti.jsonl -EA SilentlyContinue
+    $u = Msi "/i `"$f`""
+    Esito "$($cosa): uscita 0, FastmediaAssistenza riattivato (Running/Automatic) con lo stesso ID" ($u -eq 0 -and (Servizio FastmediaAssistenza) -eq "Running" -and "$((Get-Service FastmediaAssistenza).StartType)" -eq "Automatic" -and (Id $fm) -eq $id) "$u | $(Stato-Fm)"
+    Esito "$($cosa): RustDesk fermo e disattivato, senza vassoio, segno del passaggio con data e ID" ((Fermo-Rd) -and (Segno-Fermo $id)) (Stato-Rd)
+    Esito "$($cosa): segno del ripiego tolto" (-not (Test-Path $segnoRip)) (Stato-Fm)
+    $r = @(Ricevuti registra); $e = @(Ricevuti esito)
+    Esito "$($cosa): registrato una volta con FastmediaAssistenza, lo stesso ID e una password di 20 caratteri, nessuna riga in console" ($r.Count -eq 1 -and $r[0].programma -eq 'FastmediaAssistenza' -and $r[0].id -eq $id -and $r[0].password.Length -eq 20 -and -not $e.Count) "$($r.Count) $($r | % programma) $($e | ConvertTo-Json -Compress)"
+    Esito "$($cosa): nel registro «FastmediaAssistenza era fermo e disattivato»" (Select-String -Path $log -SimpleMatch "FastmediaAssistenza era fermo e disattivato" -Quiet)
+    Esito "$($cosa): un solo collegamento, apre FastmediaAssistenza" (Uno-Solo $fm) (Testo-Collegamenti)
+  }
+}
+"marchio-ripiego-non-parte" {
+  # 3.0.10: come sopra ma FastmediaAssistenza non parte nemmeno riattivato -> si resta su RustDesk acceso, FastmediaAssistenza di nuovo
+  # fermo e disattivato, registrato con RustDesk, riga in console (mai il PC senza programma, mai due accesi con lo stesso ID)
+  $id = RustDesk-Di-Prima $n.chiaveA
+  $f = File-Msi "Fastmedia-Assistenza-marchio.msi" "$a.msi"
+  Esito "passaggio a FastmediaAssistenza: uscita 0, RustDesk fermo" ((Msi "/i `"$f`"") -eq 0 -and (Fermo-Rd) -and (Servizio FastmediaAssistenza) -eq "Running" -and (Id $fm) -eq $id) (Stato-Rd)
+  Ripiego-Del-Giro $id
+  Remove-Item ricevuti.jsonl -EA SilentlyContinue
+  $u = Msi "/i `"$f`""
+  Esito "uscita 0 (resta RustDesk ufficiale)" ($u -eq 0) $u
+  Esito "RustDesk acceso (Running/Automatic), stesso ID, collegato alla sede, col vassoio" ((Servizio RustDesk) -eq "Running" -and "$((Get-Service RustDesk).StartType)" -eq "Automatic" -and (Id $rd) -eq $id -and (Chiave RustDesk) -eq $n.chiaveA -and (Test-Path $vassoio)) (Stato-Rd)
+  Esito "FastmediaAssistenza ancora installato ma di nuovo fermo e disattivato, nessun processo" ((Test-Path $fm) -and (Servizio FastmediaAssistenza) -eq "Stopped" -and "$((Get-Service FastmediaAssistenza).StartType)" -eq "Disabled" -and -not @(Get-Process FastmediaAssistenza -EA SilentlyContinue).Count) (Stato-Fm)
+  Esito "segno del ripiego ancora li' (il controllo giornaliero resta su RustDesk)" (Test-Path $segnoRip)
+  $r = @(Ricevuti registra); $e = @(Ricevuti esito)
+  Esito "registrato una volta con RustDesk, lo stesso ID e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].programma -eq 'RustDesk' -and $r[0].id -eq $id -and $r[0].password.Length -eq 20) "$($r.Count) $($r | % programma)"
+  Esito "alla console una riga «da msi» col motivo «non parte»" ($e.Count -eq 1 -and $e[0].da -eq 'msi' -and $e[0].motivo -match 'non parte') ($e | ConvertTo-Json -Compress)
+  Esito "un solo collegamento, apre RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
 }
 default { throw "caso sconosciuto" }
 }
