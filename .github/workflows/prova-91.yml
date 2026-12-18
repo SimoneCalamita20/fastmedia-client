@@ -1,0 +1,50 @@
+# Lavoro 91 della console (fastmedia-assistenza-remota): prove su Windows del controllo giornaliero giro-v3 (dopo il ripiego
+# su RustDesk FastmediaAssistenza resta fermo). Dati inventati, finta console locale, finto antivirus. File di prova di questo ramo, non release.
+name: Prova 91
+on:
+  workflow_dispatch:
+    inputs:
+      casi:
+        description: "Casi (JSON)"
+        default: '["giro-non-parte-v2"]'
+  push:
+    branches: [lavoro-91]
+    paths: ["prove/prova-91.ps1", "prove/console-91.py", "prove/comando-91/**", ".github/workflows/prova-91.yml"]
+permissions:
+  contents: read
+jobs:
+  prova:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: ${{ fromJSON(github.event.inputs.casi || '["giro-non-parte-v2"]') }}
+    steps:
+      # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Impronte dei file provati
+        shell: powershell
+        run: Get-ChildItem prove\comando-91\*.ps1, prove\comando-90\giro.ps1 | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+      - name: Prova
+        shell: powershell
+        env:
+          CASO: ${{ matrix.caso }}
+          SHA_FM: 9fb20853e0d94fa4e8a1d714a7bf9be7626a8d690bbe94159716d5f42fa78048   # v1.5.5-fm4 (lavoro 80)
+        run: if ($env:CASO -eq "esplora") { ./prove/esplora-90.ps1 } else { ./prove/prova-91.ps1 }
+      - name: Registri (solo dati finti)
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: registri-91-${{ matrix.caso }}
+          path: |
+            msi.log
+            ricevuti.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
