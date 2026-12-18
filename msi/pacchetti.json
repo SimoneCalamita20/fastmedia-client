@@ -1,6 +1,6 @@
 {
   "_nota": "Pacchetti MSI di Fastmedia Assistenza Remota. Cambiando qualcosa qui o nei sorgenti si alza «versione»: cambia l'impronta, e il file nuovo va segnalato di nuovo ai produttori di antivirus.",
-  "versione": "3.0.9",
+  "versione": "3.0.10",
   "_server": "3.0.6 (Decisione 88): server Fastmedia scritto in FastmediaInstalla.exe (Sede.cs, stessi valori: costruisci.py controlla). Si usa quando nel nome del file non c'e' la configurazione lunga: Fastmedia-Tecnici.msi, Fastmedia-Assistenza.msi, Fastmedia-Assistenza-licensed-<codice>.msi. Clienti: api; tecnici: console.",
   "server_fastmedia": {"host": "rustdesk.fastmedia.it", "chiave": "9qy3Bp31d6iX0HeSnYKLtrLy9hZ0YVmU9Pr8OVnKxxc=", "api": "https://rustdesk.fastmedia.it", "console": "https://support.fastmedia.it"},
   "rustdesk": {"versione": "1.5.5", "file": "rustdesk-1.5.5-x86_64.exe", "sha256": "24102101febd3cecd44a31b015c36221bb21bd5369a580435252b43353888cd9",

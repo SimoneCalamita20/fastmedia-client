@@ -35,6 +35,8 @@ namespace Fastmedia
         private static readonly string SegnoFermo = Path.Combine(Sis.Stato, "rustdesk-fermo.txt");
         // RustDesk 1.5.5 si avvia con Windows solo con questo collegamento (provato su Windows, lavoro 90)
         private static readonly string Vassoio = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "RustDesk Tray.lnk");
+        // 3.0.10 (lavoro 92, Decisione 101): segno che lascia il controllo giornaliero quando ripiega su RustDesk (giro-v3)
+        private static readonly string SegnoRipiego = Path.Combine(Sis.Stato, "ripiego-rustdesk.txt");
         private const string AttivitaGiro = "Fastmedia Assistenza - controllo giornaliero";
         private const string ChiaveRegistro = @"SOFTWARE\Fastmedia\Assistenza";
 
@@ -115,6 +117,7 @@ namespace Fastmedia
         private static string app = RD, exe = RdExe, idVecchio = "";
         private static string esitoCodice = "";   // 3.0.8 (lavoro 84): codice del server, per dire alla console che ci si e' fermati
         private static bool togliUfficiale, migra;
+        private static bool fmRiattivato;   // 3.0.10: FastmediaAssistenza era fermo e disattivato dal controllo giornaliero e l'ho riacceso
         private static readonly List<string> creati = new List<string>();
 
         private static int Main(string[] a)
@@ -204,8 +207,24 @@ namespace Fastmedia
             // collegato al server, password, registrazione e riga in «Installazioni non riuscite». RustDesk si ferma per sempre solo alla
             // fine, dopo la password e la registrazione di FastmediaAssistenza, e non si disinstalla (lo toglie il giro il giorno dopo)
             var installatoOra = false; var fmPerche = "";
+            // 3.0.10 (lavoro 92, Decisione 101): FastmediaAssistenza fermo e disattivato dal controllo giornaliero (ripiego su RustDesk):
+            // si guarda prima di installare, perche' reinstallandolo il servizio potrebbe tornare automatico
+            var fmDisattivato = !tecnici && File.Exists(FmExe) && Disattivato(FM);
             try { installatoOra = InstallaProgramma(); }
             catch (Fermo e) { if (!PuoRipiegare()) throw; fmPerche = e.Message; }
+            if (fmPerche == "" && fmDisattivato && app == FM && File.Exists(FmExe))
+            {
+                // come il comando: si riattiva e si riprova (RustDesk, se c'e', e' gia' fermo: InstallaMarchio). Se non parte si resta su
+                // RustDesk ufficiale acceso (Ripiego) e FastmediaAssistenza torna fermo e disattivato: mai il PC senza programma
+                Sis.Scrivi("FastmediaAssistenza era fermo e disattivato (ripiego del controllo giornaliero): lo riattivo e lo riprovo");
+                fmRiattivato = true;
+                Sis.AvvioServizio(FM, true);
+                Sis.AvviaServizio(FM);
+                Sis.AspettaServizio(FM);
+                var sf = Sis.Servizio(FM);
+                if ((sf == null || sf.Status != System.ServiceProcess.ServiceControllerStatus.Running) && PuoRipiegare())
+                    fmPerche = "il servizio di FastmediaAssistenza non parte (era fermo dopo un ripiego del controllo giornaliero)";
+            }
             var cfg = sede == null ? "" : sede.Config();
             var id = "";
             if (fmPerche == "" && app == RD && File.Exists(RdExe) && !File.Exists(FmExe) && RdDisattivato())
@@ -247,7 +266,12 @@ namespace Fastmedia
                     fmPerche = File.Exists(FmExe) ? "il servizio di FastmediaAssistenza non parte" : "il programma e' sparito dopo la registrazione";
             }
             if (fmPerche != "") Ripiego(sede, cfg, fmPerche, conAccesso);
-            else Parcheggia();
+            else
+            {
+                Parcheggia();
+                // 3.0.10: FastmediaAssistenza di nuovo in uso, RustDesk fermo: il segno del ripiego non vale piu'
+                if (fmRiattivato) Sis.Togli(SegnoRipiego);
+            }
             Collegamenti();
             if (sede == null) Sis.Scrivi("Installato senza sede: per collegarlo usa il comando dell'accesso diretto o l'MSI della pagina download");
             Sis.Scrivi("Fatto. ID di questo computer: " + Sis.LeggiId(exe, 3));
@@ -501,7 +525,7 @@ namespace Fastmedia
         /// (Decisione 99, punto 5); un pacchetto rovinato (impronta diversa) si ferma prima di toccare RustDesk.</summary>
         private static bool PuoRipiegare()
         {
-            return !tecnici && togliUfficiale && File.Exists(RdExe) && Sis.Servizio(RD) != null && (migra || !File.Exists(FmExe));
+            return !tecnici && togliUfficiale && File.Exists(RdExe) && Sis.Servizio(RD) != null && (migra || !File.Exists(FmExe) || fmRiattivato);
         }
 
         /// <summary>3.0.9: FastmediaAssistenza sparito (antivirus) dove non c'e' un RustDesk da rimettere (PC senza programmi): ci si
@@ -513,12 +537,14 @@ namespace Fastmedia
             throw new Fermo("FastmediaAssistenza non c'e' piu' dopo l'installazione (tolto dall'antivirus?) e qui non si puo' passare a RustDesk ufficiale (PC senza RustDesk o MSI dei tecnici). Aggiungere la regola Kaspersky (docs/kaspersky.md) e riaprire l'MSI, o usare il comando dell'accesso diretto.");
         }
 
-        private static bool RdDisattivato()
+        private static bool RdDisattivato() { return Disattivato(RD); }
+
+        private static bool Disattivato(string servizio)
         {
             try
             {
                 using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                using (var k = b.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + RD))
+                using (var k = b.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + servizio))
                     return k != null && Convert.ToInt32(k.GetValue("Start") ?? 0) == 4;   // 4 = disattivato
             }
             catch (Exception) { return false; }
@@ -542,6 +568,7 @@ namespace Fastmedia
             Sis.Scrivi("ATTENZIONE: " + motivo);
             Sis.FermaServizio(FM);
             Sis.Chiudi(FM);
+            RispegniMarchio();
             if (migra && File.Exists(FmExe)) { Sis.Disinstalla(FmExe); for (var i = 0; i < 60 && File.Exists(FmExe); i++) Sis.Pausa(2); }
             if (migra) { foreach (var d in creati) Sis.TogliCartella(d); Sis.Togli(SegnoRelease); Sis.Togli(SegnoFm); }
             if (!File.Exists(FmExe))
@@ -587,6 +614,7 @@ namespace Fastmedia
 
         private static void RimettiUfficiale()
         {
+            RispegniMarchio();
             if (migra)
             {
                 if (File.Exists(FmExe)) Sis.Disinstalla(FmExe);
@@ -594,6 +622,18 @@ namespace Fastmedia
                 Sis.Togli(SegnoRelease);
             }
             RiaccendiUfficiale();
+        }
+
+        /// <summary>3.0.10: FastmediaAssistenza riattivato qui (era fermo dopo un ripiego del controllo giornaliero) e si torna a RustDesk:
+        /// di nuovo fermo e disattivato, come l'aveva lasciato il controllo (mai due programmi accesi con lo stesso ID).</summary>
+        private static void RispegniMarchio()
+        {
+            if (!fmRiattivato) return;
+            fmRiattivato = false;
+            if (!File.Exists(FmExe)) return;
+            Sis.FermaServizio(FM);
+            Sis.Chiudi(FM);
+            Sis.AvvioServizio(FM, false);
         }
 
         /// <summary>MSI 3.0.4 (voce msi-unico-id-presto): subito dopo il riavvio del servizio «--get-id» puo' dare per qualche secondo un
