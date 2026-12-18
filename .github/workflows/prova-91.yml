@@ -6,7 +6,7 @@ on:
     inputs:
       casi:
         description: "Casi (JSON)"
-        default: '["giro-non-parte-v2"]'
+        default: '["giro-non-parte","normale","giro-antivirus","giro-senza-rustdesk","giro-aggiornamento"]'
   push:
     branches: [lavoro-91]
     paths: ["prove/prova-91.ps1", "prove/console-91.py", "prove/comando-91/**", ".github/workflows/prova-91.yml"]
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: ${{ fromJSON(github.event.inputs.casi || '["giro-non-parte-v2"]') }}
+        caso: ${{ fromJSON(github.event.inputs.casi || '["giro-non-parte","normale","giro-antivirus","giro-senza-rustdesk","giro-aggiornamento"]') }}
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
