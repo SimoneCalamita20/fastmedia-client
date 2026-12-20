@@ -158,6 +158,7 @@ switch ($env:CASO) {
   Write-Host ($r[0].info | ConvertTo-Json)
   Esito "dati del PC raccolti" ($r[0].info.sistema -and $r[0].info.cpu -and $r[0].info.ram -match '^[0-9.]+ GB$' -and $r[0].info.ip -and $r[0].info.versione -match 'build')
   Esito "segreto del PC salvato" ((Get-Content -Raw $segreto) -eq "segretofintodiprova12345")
+  Esito "3.0.11: risposta normale: «Accesso diretto attivo» come prima, niente attesa" ((Select-String -Path $log -SimpleMatch "Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica" -Quiet) -and -not (Select-String -Path $log -SimpleMatch "in attesa di conferma" -Quiet))
   Esito "un solo collegamento «Assistenza Fastmedia» sul desktop e uno nel menu, aprono RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
   Esito "collegamento a Fastmedia Hub" ((Get-Content -Raw "$menu\Fastmedia Hub.url") -match 'URL=https://hub.fastmedia.it/')
   Esito "3.0.7: file dell'MSI in «Fastmedia Installazione», niente «Fastmedia Assistenza»" ((Test-Path "$cartella\FastmediaInstalla.exe") -and (Test-Path "$cartella\fastmedia.ico") -and -not (Test-Path $vecchia)) (@(Get-ChildItem $env:ProgramFiles -Filter 'Fastmedia*' | % Name) -join ', ')
@@ -186,6 +187,43 @@ switch ($env:CASO) {
   for ($i = 0; $i -lt 60 -and (Test-Path $rd); $i++) { Start-Sleep 2 }
   Esito "Decisione 52: RustDesk tolto (prima non c'era)" (-not (Test-Path $rd) -and -not (Servizio RustDesk))
   Esito "tolti collegamenti, attivita', cartella e sede ricordata" (-not (Testo-Collegamenti) -and -not (Test-Path "$menu\Fastmedia Hub.url") -and (Nessuna-Cartella) -and -not (Get-ScheduledTask -TaskName 'Fastmedia Assistenza - controllo giornaliero' -EA SilentlyContinue) -and -not (Get-ItemProperty HKLM:\SOFTWARE\Fastmedia\Assistenza -Name Sede -EA SilentlyContinue))
+}
+"attesa" {
+  # 3.0.11 (lavoro 101 della console, Decisione 107): la console risponde che il PC (pagina download) aspetta la conferma di un
+  # tecnico. Il PC aveva gia' il controllo giornaliero (tornato in attesa dopo «Sblocca»): si toglie come prima, col motivo giusto
+  $ATT = "Accesso diretto in attesa di conferma di un tecnico Fastmedia: fino ad allora per entrare serve la password che legge chi e' davanti al PC"
+  $ATT_GIRO = "Il controllo giornaliero del PC (se Fastmedia lo usa per il tuo cliente) arriva riaprendo l'MSI dopo la conferma"
+  $TOLTO = "Controllo giornaliero del PC tolto: il PC e' in attesa di conferma di un tecnico Fastmedia"
+  New-Item -ItemType Directory -Force $giroDir | Out-Null; Set-Content "$giroDir\giro.ps1" "# controllo finto`r`nexit 0"
+  $x = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -Command exit"
+  Register-ScheduledTask -TaskName $TASK -Action $x -User SYSTEM -RunLevel Highest -Force | Out-Null
+  Risposte ($si + @{ } | ForEach-Object { $y = $_.Clone(); $y["registra"] = @{ ok = $true; attesa = $true; giro = $false; segreto = "segretofintodiprova12345"; messaggio = "Programma installato. L'accesso diretto e' in attesa di conferma di un tecnico Fastmedia." }; $y })
+  $f = File-Msi "Fastmedia-Assistenza.msi" "$a.msi"
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count
+  Esito "attesa: installazione, uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $nuove = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima)
+  function Riga($t) { [bool]@($nuove | Where-Object { $_ -match ('\[msi\] ' + [regex]::Escape($t) + '$') }).Count }
+  Esito "attesa: registrato (ID e password di 20 caratteri)" (@(Ricevuti registra).Count -eq 1 -and (Ricevuti registra)[0].id -eq (Id $rd) -and (Ricevuti registra)[0].password.Length -eq 20)
+  Esito "attesa: messaggio «in attesa di conferma di un tecnico Fastmedia»" (Riga $ATT) ($nuove -join ' / ')
+  Esito "attesa: riga sul controllo giornaliero (arriva riaprendo l'MSI dopo la conferma)" (Riga $ATT_GIRO)
+  Esito "attesa: niente «Accesso diretto attivo»" (-not @($nuove | Where-Object { $_ -match 'Accesso diretto attivo' }).Count)
+  Esito "attesa: controllo giornaliero di prima tolto, col motivo dell'attesa" ((Riga $TOLTO) -and -not (Test-Path "$giroDir\giro.ps1") -and -not (Get-ScheduledTask -TaskName $TASK -EA SilentlyContinue)) (Giro-Info)
+  Esito "attesa: niente «spento per questo cliente»" (-not @($nuove | Where-Object { $_ -match 'spento per questo cliente' }).Count)
+  Esito "attesa: segreto salvato (serve dopo la conferma)" ((Get-Content -Raw $segreto) -eq "segretofintodiprova12345")
+  Esito "attesa: RustDesk acceso e collegato alla sede A" ((Servizio RustDesk) -eq "Running" -and (Chiave RustDesk) -eq $n.chiaveA)
+  # il tecnico conferma; l'MSI riaperto riceve la risposta di sempre: come la 3.0.10
+  Risposte $si
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count
+  Esito "dopo la conferma: MSI riaperto, uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $nuove = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima)
+  Esito "dopo la conferma: registrato col segreto avuto in attesa" (@(Ricevuti registra).Count -eq 2 -and (Ricevuti registra)[1].segreto -eq "segretofintodiprova12345")
+  Esito "dopo la conferma: «Accesso diretto attivo», niente attesa" ((Riga "Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica") -and -not @($nuove | Where-Object { $_ -match 'in attesa di conferma' }).Count) ($nuove -join ' / ')
+  # controllo giornaliero spento per il cliente (non in attesa): testo di prima
+  Set-Content "$giroDir\giro.ps1" "# controllo finto`r`nexit 0"
+  $prima = @(Get-Content $log -EA SilentlyContinue).Count
+  Esito "spento per il cliente: MSI riaperto, uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $nuove = @(Get-Content $log -EA SilentlyContinue | Select-Object -Skip $prima)
+  Esito "spento per il cliente: «tolto (spento per questo cliente)» come prima" ((Riga "Controllo giornaliero del PC tolto (spento per questo cliente)") -and -not (Test-Path "$giroDir\giro.ps1")) ($nuove -join ' / ')
 }
 "altro-server" {
   $id = RustDesk-Di-Prima $n.chiaveX; Esito "RustDesk di un altro server" ((Chiave RustDesk) -eq $n.chiaveX) (Chiave RustDesk)

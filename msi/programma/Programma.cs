@@ -737,18 +737,26 @@ namespace Fastmedia
             var r2 = Sis.Chiama("/api/pc/registra", new { code = sede.Codice, id = id, password = pw, hostname = Environment.MachineName, old_id = "", segreto = segreto, info = Dati.Raccogli(), script = "msi", programma = app }, 100);
             var nuovo = Sis.Voce(r2, "segreto");
             if (nuovo != "") { Directory.CreateDirectory(Sis.CartellaSegreta); File.WriteAllText(FileSegreto, nuovo); }
-            Sis.Scrivi("Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica");
-            ControlloGiornaliero(Sis.Voce(r2, "giro") == "True" ? Sis.Voce(r2, "giro_script") : "", id);
+            // 3.0.11 (lavoro 101 della console, Decisione 107): PC della pagina download in attesa di conferma di un tecnico
+            var attesa = Sis.Voce(r2, "attesa") == "True";
+            if (attesa)
+            {
+                Sis.Scrivi("Accesso diretto in attesa di conferma di un tecnico Fastmedia: fino ad allora per entrare serve la password che legge chi e' davanti al PC");
+                Sis.Scrivi("Il controllo giornaliero del PC (se Fastmedia lo usa per il tuo cliente) arriva riaprendo l'MSI dopo la conferma");
+            }
+            else Sis.Scrivi("Accesso diretto attivo: i tecnici Fastmedia entrano dalla loro rubrica");
+            ControlloGiornaliero(Sis.Voce(r2, "giro") == "True" ? Sis.Voce(r2, "giro_script") : "", id, attesa);
             return true;
         }
 
         /// <summary>Solo per i clienti che lo hanno acceso in console (spento di default): script leggibile accanto al
         /// segreto del PC e attivita' visibile in «Utilita' di pianificazione», come fa il comando dell'accesso diretto.</summary>
-        private static void ControlloGiornaliero(string script, string id)
+        private static void ControlloGiornaliero(string script, string id, bool attesa = false)
         {
             var file = Path.Combine(Sis.CartellaSegreta, "giro.ps1");
             var sch = Path.Combine(Sis.Windows, @"System32\schtasks.exe");
-            if (script == "") { if (File.Exists(file)) { TogliAttivita(); Sis.Togli(file); Sis.Scrivi("Controllo giornaliero del PC tolto (spento per questo cliente)"); } return; }
+            // 3.0.11 (lavoro 101): tolto come prima; se il PC e' tornato in attesa di conferma lo dice
+            if (script == "") { if (File.Exists(file)) { TogliAttivita(); Sis.Togli(file); Sis.Scrivi(attesa ? "Controllo giornaliero del PC tolto: il PC e' in attesa di conferma di un tecnico Fastmedia" : "Controllo giornaliero del PC tolto (spento per questo cliente)"); } return; }
             try
             {
                 Directory.CreateDirectory(Sis.CartellaSegreta);

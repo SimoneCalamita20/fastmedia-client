@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [nuovo, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-antivirus, marchio-antivirus-password, marchio-vuoto-antivirus, marchio-ripiego-giro, marchio-ripiego-non-parte, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato, giro-marchio, giro-fm3-fm4, giro-rustdesk, giro-script]
+        caso: [nuovo, attesa, altro-server, ferma, nomi, msi-vecchio, marchio-passaggio, marchio-rdmsi, marchio-antivirus, marchio-antivirus-password, marchio-vuoto-antivirus, marchio-ripiego-giro, marchio-ripiego-non-parte, marchio-id-diverso, marchio-profili, marchio-nuovo, marchio-errore, interruttore, tecnici, tecnici-marchio, system, cartelle, documento, sicurezza, corto-tecnici, corto-cliente, dedicato-riparazione, passaggio-153, aggiorna-fm3, aggiorna-306, aggiorna-306-pubblicato, giro-marchio, giro-fm3-fm4, giro-rustdesk, giro-script]
     steps:
       # PRIMO passo, prima di tutto: il programma ha dentro il server vero di Fastmedia. Se non riesce il job si ferma.
       - name: Isola il runner dalla produzione
