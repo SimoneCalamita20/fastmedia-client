@@ -1,7 +1,20 @@
 # Fastmedia Assistenza Remota - disinstallazione dall'MSI (non negli aggiornamenti). Gira come SYSTEM.
 $fmSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
 $fmStato = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "Fastmedia"; $work = ""; $fmTemp0 = $env:TEMP; $fmTmp0 = $env:TMP
-function Fm-Collegamento($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; return [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) }
+function Fm-Collegamento($p) {
+  # collegamento simbolico o junction; per un file anche un collegamento fisico (lavoro 72): un altro nome di un file che sta altrove, anche di
+  # sistema. Su un Windows vecchio e non aggiornato un utente lo puo' creare anche verso un file che non puo' modificare, e cambiarne i permessi
+  # o scriverci cambierebbe quel file. Nel dubbio (file che non si apre, controllo che non risponde) vale come collegamento
+  $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+  if (-not $i) { return $false }
+  if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+  if ($i.PSIsContainer) { return $false }   # una cartella non puo' avere collegamenti fisici
+  try { $fs = [IO.File]::Open($i.FullName, 'Open', 'Read', 'ReadWrite'); $fs.Dispose() } catch { return $true }   # i nostri file si aprono sempre
+  try { if ("$($i.LinkType)" -eq 'HardLink') { return $true } } catch { return $true }   # PowerShell 5 e 7: piu' di un nome
+  # seconda verifica, anche dove PowerShell non lo dice (versioni vecchie): fsutil elenca i nomi del file, uno per riga
+  try { $n = @(& "$env:windir\System32\fsutil.exe" hardlink list $i.FullName 2>$null | Where-Object { "$_".Trim() }); if ($LASTEXITCODE -eq 0 -and $n.Count -ne 1) { return $true } } catch {}
+  return $false
+}
 function Fm-Fidato($p) {
   # cartella o file di SYSTEM, degli amministratori o di Windows (TrustedInstaller), e non un collegamento
   if (Fm-Collegamento $p) { return $false }
@@ -27,15 +40,34 @@ function Fm-Crea($d) {
   $s = Fm-Permessi $false; $s.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))); $i = New-Object IO.DirectoryInfo($d)
   if ($PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::Create($i, $s) } else { $i.Create($s) }
 }
-function Fm-Icona { $f = Join-Path $fmStato "fastmedia.ico"; if (Test-Path -LiteralPath $f -PathType Leaf) { Fm-Applica (New-Object IO.FileInfo($f)) (Fm-Permessi $true) } }
+function Fm-Icona {
+  # lavoro 72: se e' un collegamento (anche fisico) non si toccano i permessi: si toglie il nome e l'icona si riscarica (comando) o resta senza
+  $f = Join-Path $fmStato "fastmedia.ico"
+  if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return }
+  if (Fm-Collegamento $f) { try { [IO.File]::Delete($f) } catch {}; return }
+  Fm-Applica (New-Object IO.FileInfo($f)) (Fm-Permessi $true)
+}
+function Fm-TogliCollegamenti($d) {
+  # lavoro 72: in una cartella rimasta dalle versioni di prima (aperta agli utenti) si tolgono i collegamenti PRIMA di cambiarne i permessi, che
+  # passerebbero anche ai file collegati. Si toglie solo il nome nella nostra cartella (il file collegato non cambia); solo il primo livello: nelle
+  # sottocartelle non si entra (un utente potrebbe scambiarle con un collegamento proprio mentre ci si entra). $false se uno non si toglie
+  foreach ($x in @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) {
+    if (-not (Fm-Collegamento $x.FullName)) { continue }
+    try { if ($x.PSIsContainer) { [IO.Directory]::Delete($x.FullName) } else { [IO.File]::Delete($x.FullName) } } catch { return $false }
+  }
+  return $true
+}
 function Fm-Blinda($d) {
   for ($g = 0; $g -lt 3; $g++) {
     if (Fm-Collegamento $d) { [IO.Directory]::Delete($d) }
+    # lavoro 72: collegamenti che non si tolgono: la cartella si mette da parte (i segni dentro si perdono: al peggio si reinstalla)
+    if ((Test-Path -LiteralPath $d) -and (Fm-Fidato $d) -and -not (Fm-TogliCollegamenti $d)) { [IO.Directory]::Move($d, "$d.non-fidata-$([guid]::NewGuid().ToString('N'))") }
     # creata da un utente: chi ne e' il proprietario si puo' rimettere i permessi, quindi si mette da parte e se ne fa una nuova
     if ((Test-Path -LiteralPath $d) -and -not (Fm-Fidato $d)) { [IO.Directory]::Move($d, "$d.non-fidata-$([guid]::NewGuid().ToString('N'))") }
     Fm-Crea $d
     if (-not (Test-Path -LiteralPath $d -PathType Container) -or -not (Fm-Fidato $d)) { continue }   # comparsa in quel momento: si riprova
     Fm-Applica (New-Object IO.DirectoryInfo($d)) (Fm-Permessi $false)
+    # file non nostri e collegamenti (anche fisici, lavoro 72): via il nome; se non si riesce ci si ferma (catch di CARTELLE_PS)
     foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force)) { if (-not (Fm-Fidato $f.FullName)) { [IO.File]::Delete($f.FullName) } }
     return
   }

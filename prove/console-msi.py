@@ -15,6 +15,15 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def do_GET(self):
+        with open("scaricati.txt", "a", encoding="utf-8") as f:   # lavoro 83: cosa ha scaricato il controllo giornaliero
+            f.write(self.path + "\n")
+        if self.path.startswith("/rel/"):   # lavoro 83: release «di prova» di FastmediaAssistenza, file locali del runner
+            n = self.path.split("/")[2]
+            f = os.path.join("rel-prova", n + ".exe")
+            ok = n.replace(".", "").replace("-", "").isalnum() and os.path.exists(f)
+            b = open(f, "rb").read() if ok else b""
+            self.send_response(200 if ok else 404); self.send_header("Content-Length", str(len(b))); self.end_headers()
+            self.wfile.write(b); return
         if self.path.startswith("/w/"):   # comando della sede (caso «documento»): solo le righe che servono
             b = open("w.txt", "rb").read()
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8")

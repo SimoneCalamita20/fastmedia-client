@@ -56,3 +56,12 @@ if __name__ == "__main__":
     print("solo=" + testo(h("a"), chiave("a"), "https://console.prova.invalid", "", True))   # tecnici: l'API e' la console
     print("finestra=" + testo(h("a"), chiave("a"), "http://127.0.0.1:8800"))   # prove/finestra.ps1: API = prove/api-finta.py
     print("chiaveA=" + chiave("a")); print("chiaveB=" + chiave("b")); print("chiaveX=" + chiave("x")); print("codiceA=" + codice("a"))
+    # 3.0.6 (Decisione 88): server Fastmedia dentro l'MSI (msi/pacchetti.json), nome corto = solo il codice
+    import json, os
+    sf = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "msi", "pacchetti.json"), encoding="utf-8"))["server_fastmedia"]
+    print("fmHost=" + sf["host"]); print("fmChiave=" + sf["chiave"]); print("fmApi=" + sf["api"]); print("fmConsole=" + sf["console"])
+    print("fmConfig=" + config(sf["host"], sf["chiave"], sf["api"]))            # clienti
+    print("fmConfigTecnici=" + config(sf["host"], sf["chiave"], sf["console"]))  # tecnici: API = console
+    # lo stesso PC col nome lungo di oggi: deve dare esattamente la stessa sede del nome corto
+    print("fmLunga=" + testo(sf["host"], sf["chiave"], sf["api"], codice("a"), True))
+    print("codiceB=" + codice("b"))

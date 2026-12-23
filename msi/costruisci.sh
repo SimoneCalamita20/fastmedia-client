@@ -7,6 +7,13 @@ U=${1:-$QUI/uscita}; DOCKER=${DOCKER:-docker}; mkdir -p "$U"; U=$(cd "$U" && pwd
 SDK=mcr.microsoft.com/dotnet/sdk@sha256:1b955f179b02df4f0eb5fadedaa898cbe44d620a64aab52eec72c8e91d1355b5
 T=$(mktemp -d "$U/lavoro.XXXX"); trap '$DOCKER run --rm -v "$U:/u" $SDK rm -rf "/u/$(basename "$T")" >/dev/null 2>&1 || true' EXIT
 cp -r "$QUI/programma" "$QUI/fastmedia.ico" "$T/"; rm -rf "$T/programma/bin" "$T/programma/obj"
+# 3.0.6: il server Fastmedia dentro l'MSI dev'essere quello del programma col marchio (impostazioni.json)
+python3 - "$QUI/pacchetti.json" "$QUI/../impostazioni.json" <<'PY'
+import json, sys
+s, i = json.load(open(sys.argv[1]))["server_fastmedia"], json.load(open(sys.argv[2]))
+if (s["host"], s["chiave"], s["api"], s["console"]) != (i["server"], i["chiave"], i["api"], i["pagina_download"]):
+    raise SystemExit("server_fastmedia di pacchetti.json diverso da impostazioni.json")
+PY
 # il programma che installa (C#), compilato sempre nella stessa cartella /msi
 $DOCKER run --rm -v "$T:/msi" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 "$SDK" \
   bash -c "cd /msi/programma && dotnet build -c Release ${PROVE:+-p:Prove=true} -o /msi/exe && chmod -R a+rwX /msi"

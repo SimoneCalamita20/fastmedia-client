@@ -33,10 +33,11 @@ namespace Fastmedia
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
         }
 
-        public static void Crea(string file, string programma, string descrizione, string icona)
+        public static void Crea(string file, string programma, string descrizione, string icona, string argomenti = "")
         {
             var l = (IShellLinkW)new ShellLink();
             l.SetPath(programma);
+            if (argomenti != "") l.SetArguments(argomenti);   // 3.0.9: «--tray» del vassoio di RustDesk
             l.SetWorkingDirectory(System.IO.Path.GetDirectoryName(programma));
             l.SetDescription(descrizione);
             if (System.IO.File.Exists(icona)) l.SetIconLocation(icona, 0);

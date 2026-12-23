@@ -4,7 +4,7 @@
 # CASO=zip: installa-fastmedia.ps1 del pacchetto per GPO e Intune, da SYSTEM, con l'MSI ufficiale di RustDesk; poi una seconda volta.
 # CASO=msi-sopra: RustDesk messo dal suo MSI ufficiale, poi l'MSI unico col marchio gia' pubblicato (3.0.3), solo programma.
 # CASO=msi-rdmsi-migrazione: come msi-migrazione, ma RustDesk era stato messo dal suo MSI: deve restare fermo e disattivato.
-# CASO=aggiorna: dalla fm2 alla fm3 sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
+# CASO=aggiorna: dalla fm3 (RustDesk 1.5.3) alla fm4 (1.5.5, lavoro 80) sullo stesso PC. CASO=nuovo-id, cartelle, dopo-msi, profili: lavoro 68, spiegati piu' sotto.
 # CASO=...id-diverso-migrazione e msi-sopra-id-diverso: RustDesk ha un ID che non e' quello calcolato dalla scheda di rete (capita sui PC veri).
 # CASO=lettura-id-diverso: per quanto tempo, dopo il riavvio del servizio, «--get-id» dice un ID che non e' quello vero.
 # Delle cartelle si guarda solo di chi sono e con quali permessi: nessun attacco.
@@ -36,8 +36,8 @@ function Ricevuti { @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue |
 $rdExe = Join-Path $env:ProgramFiles "RustDesk\rustdesk.exe"; $fmExe = Join-Path $env:ProgramFiles "FastmediaAssistenza\FastmediaAssistenza.exe"
 Remove-Item ricevuti.jsonl -ErrorAction SilentlyContinue
 $stato = "$env:ProgramData\Fastmedia"; $dll = Join-Path (Split-Path $fmExe) "librustdesk.dll"
-# impronte di librustdesk.dll nelle due release (dai loro FastmediaAssistenza.msi): la versione scritta nel file e' 1.5.3 in tutte e due
-$DLL_FM2 = "5184e5e9bb6dd4f1a9d6935f06d09ac5adf2cd2e621ef018f11fc819bc489317"; $DLL_FM3 = "9bb6292f68970923c49b56d9c59d6fc078b13c0c76d42bca0c09f55ea3a22c9f"
+# impronte di librustdesk.dll nelle release (dai loro FastmediaAssistenza.msi): fm3 su RustDesk 1.5.3, fm4 su 1.5.5 (lavoro 80)
+$DLL_FM3 = "9bb6292f68970923c49b56d9c59d6fc078b13c0c76d42bca0c09f55ea3a22c9f"; $DLL_FM4 = "68f77a8355fe12abd54264f69a997408b52a20d6b30d5738f91353869794b583"
 function Impronta($f) { if (Test-Path $f) { (Get-FileHash $f -Algorithm SHA256).Hash.ToLower() } else { "" } }
 function Normali($d) { @((Get-Acl -LiteralPath $d).Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -notmatch 'SYSTEM|Administrators|CREATOR OWNER|TrustedInstaller' } | ForEach-Object { "$($_.IdentityReference)" }) }
 function Chiusa($d) { $a = Get-Acl -LiteralPath $d; $a.AreAccessRulesProtected -and $a.Owner -match 'SYSTEM|Administrators' -and -not (Normali $d).Count }
@@ -121,18 +121,18 @@ if ($env:CASO -like "*migrazione" -or $env:CASO -eq "profili") {
 }
 if ($env:CASO -like "*nuovo") { Metti-Altrui }
 if ($env:CASO -eq "aggiorna") {
-  # prima la fm2, installata col comando come l'avrebbe messa la console di ieri
-  $t = (Get-Content -Raw prove/comando-acceso.ps1) -replace "\`$marchioRel = 'v[^']*'; \`$marchioSha = '[0-9A-F]{64}'", "`$marchioRel = 'v1.5.3-fm2'; `$marchioSha = '9E2BBE8A5B4833DF36EBF0522EB5EBE3280B260634F549D1B8862B1B918A4A33'"
-  [IO.File]::WriteAllText("$PWD\fm2.ps1", $t); Comando "fm2.ps1"
-  Esito "prima c'e' la fm2" ((Impronta $dll) -eq $DLL_FM2 -and (Get-Content -Raw "$stato\programma-release.txt").Trim() -eq "v1.5.3-fm2") (Impronta $dll)
-  $idVecchio = Leggi-Id $fmExe; Esito "fm2: registrata" (@(Ricevuti).Count -eq 1 -and $idVecchio.Length -ge 8) $idVecchio
+  # prima la fm3 (RustDesk 1.5.3), installata col comando come l'avrebbe messa la console di ieri
+  $t = (Get-Content -Raw prove/comando-acceso.ps1) -replace "\`$marchioRel = 'v[^']*'; \`$marchioSha = '[0-9A-F]{64}'", "`$marchioRel = 'v1.5.3-fm3'; `$marchioSha = 'D7F6EF02D95A89EEA73019DBA554EEC74CE1785E24485D139AE029812184D771'"
+  [IO.File]::WriteAllText("$PWD\fm3.ps1", $t); Comando "fm3.ps1"
+  Esito "prima c'e' la fm3" ((Impronta $dll) -eq $DLL_FM3 -and (Get-Content -Raw "$stato\programma-release.txt").Trim() -eq "v1.5.3-fm3") (Impronta $dll)
+  $idVecchio = Leggi-Id $fmExe; Esito "fm3: registrata" (@(Ricevuti).Count -eq 1 -and $idVecchio.Length -ge 8) $idVecchio
   Remove-Item ricevuti.jsonl -EA SilentlyContinue
 }
 if ($env:CASO -eq "cartelle") {
   # ProgramData\Fastmedia e la cartella fissa di prima ci sono gia' e non sono di un amministratore: la prima si mette da parte, la seconda non si usa
   $fissa = "$env:windir\Temp\fastmedia-assistenza"
   foreach ($d in $stato, $fissa) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content "$d\piantato.txt" x }
-  Set-Content "$stato\programma-release.txt" "v1.5.3-fm3"
+  Set-Content "$stato\programma-release.txt" "v1.5.5-fm4"   # la release giusta: se si credesse al file piantato non si installerebbe niente
   foreach ($d in $stato, $fissa) { icacls $d /setowner "*S-1-5-32-545" /T | Out-Null }
   Esito "cartelle di prova di un altro proprietario" ((Get-Acl $stato).Owner -match 'Users' -and (Get-Acl $fissa).Owner -match 'Users')
 }
@@ -210,11 +210,23 @@ if ($env:CASO -eq "profili") {
   Remove-Item "$env:APPDATA\RustDesk\config\RustDesk2.toml" -Force -EA SilentlyContinue
   [IO.File]::WriteAllText($f, "rendezvous_server = ''`n[options]`nkey = 'CHIAVEDIALTRI='`ncustom-rendezvous-server = 'altro.prova.invalid'`n")
   icacls $f /setowner "*S-1-5-32-544" | Out-Null
-  Esito "file di un altro proprietario nel profilo: non si legge" (-not @(Fm-LeggiProfili RustDesk).Count)
+  # lavoro 72: un file di cui non si e' sicuri (qui di «Administrators», ma l'utente non e' amministratore) non si salta piu': esce col
+  # segno del dubbio e, se indica un altro server, il comando si ferma senza spostare il PC e senza mandare la chiave alla console
+  $u = @(Fm-LeggiProfili RustDesk)
+  Esito "file di un altro proprietario nel profilo: esce col segno del dubbio" ($u.Count -eq 1 -and "$($u[0])".StartsWith('#FM-DUBBIO') -and "$($u[0])" -match 'CHIAVEDIALTRI=') ($u -join ' | ')
+  $o = Comando "prove/comando-acceso.ps1" 6>&1 | Out-String; Write-Host $o
+  $tutte = @(Get-Content ricevuti.jsonl -ErrorAction SilentlyContinue)
+  # lavoro 84: arriva solo la riga «installazione non riuscita» (motivo, niente chiave)
+  $esiti = @($tutte | Where-Object { $_ -like '*/api/pc/esito*' }); $altre = @($tutte | Where-Object { $_ -notlike '*/api/pc/esito*' })
+  Esito "file dubbio con un altro server: il comando si ferma (nel dubbio non sposto il PC), non installa e alla console manda solo il motivo" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not $altre.Count -and $esiti.Count -eq 1 -and $esiti[0] -match 'nel dubbio' -and $esiti[0] -notmatch 'CHIAVEDIALTRI' -and $o -match 'nel dubbio non sposto il PC') ($tutte -join ' | ')
+  Remove-Item ricevuti.jsonl -Force -EA SilentlyContinue
   icacls $f /setowner "*$sid" | Out-Null
-  Esito "file dell'utente del profilo: si legge" ((Fm-LeggiProfili RustDesk | Out-String) -match 'CHIAVEDIALTRI=')
+  $u = @(Fm-LeggiProfili RustDesk)
+  Esito "file dell'utente del profilo: si legge come prima, senza segno del dubbio" ($u.Count -eq 1 -and "$($u[0])" -match 'CHIAVEDIALTRI=' -and -not "$($u[0])".StartsWith('#FM-DUBBIO')) ($u -join ' | ')
   Comando "prove/comando-acceso.ps1"
   Esito "PC gia' su un altro server: non si sposta, non si installa e non si registra niente (Decisione 55)" (-not (Test-Path $fmExe) -and (Test-Path $rdExe) -and -not @(Ricevuti).Count)
+  $es = @(Get-Content ricevuti.jsonl -EA SilentlyContinue | Where-Object { $_ -like '*/api/pc/esito*' } | ForEach-Object { $_ | ConvertFrom-Json })
+  Esito "lavoro 84: la console riceve l'installazione non riuscita col motivo (niente password)" ($es.Count -eq 1 -and $es[0].motivo -match 'altro server' -and $es[0].da -eq 'comando' -and $es[0].password_lunga -eq 0) ($es | ConvertTo-Json -Compress)
   Stop-Job $osserva; Stop-Process -Id $console.Id -Force -EA SilentlyContinue
   if ($errori.Count) { Write-Host "ERRORI: $($errori -join '; ')"; exit 1 } else { Write-Host "TUTTO OK"; exit 0 }
 }
@@ -222,16 +234,21 @@ if ($env:CASO -like "msi-*") {
   # come l'MSI: installa.ps1 accanto al programma (qui da amministratore, nell'MSI come SYSTEM)
   $dir = Join-Path $env:TEMP "msi59"; New-Item -ItemType Directory -Force $dir | Out-Null
   Copy-Item prove/comando-msi-installa.ps1 (Join-Path $dir "installa.ps1"); Copy-Item prove/comando-msi-disinstalla.ps1 (Join-Path $dir "disinstalla.ps1")
-  Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/v1.5.3-fm3/FastmediaAssistenza.exe" -OutFile (Join-Path $dir "FastmediaAssistenza.exe") -UseBasicParsing
+  Invoke-WebRequest "https://github.com/SimoneCalamita20/fastmedia-client/releases/download/v1.5.5-fm4/FastmediaAssistenza.exe" -OutFile (Join-Path $dir "FastmediaAssistenza.exe") -UseBasicParsing
+  # lavoro 81: la cartella dell'MSI di prima («Fastmedia Assistenza») si toglie solo se vuota; con un file dentro resta
+  $fmV = "$env:ProgramFiles\Fastmedia Assistenza"; if ($env:CASO -in "msi-nuovo", "msi-migrazione") { New-Item -ItemType Directory -Force $fmV | Out-Null }
+  if ($env:CASO -eq "msi-nuovo") { Set-Content "$fmV\altro.txt" "di qualcun altro" }
   Write-Host "===== installa.ps1 dell'MSI ====="
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir "installa.ps1")
   Esito "installa.ps1: uscita 0" ($LASTEXITCODE -eq 0) $LASTEXITCODE
+  if ($env:CASO -eq "msi-nuovo") { Esito "lavoro 81: cartella «Fastmedia Assistenza» con un file dentro: lasciata" (Test-Path "$fmV\altro.txt"); Remove-Item $fmV -Recurse -Force }
+  if ($env:CASO -eq "msi-migrazione") { Esito "lavoro 81: cartella «Fastmedia Assistenza» vuota: tolta" (-not (Test-Path $fmV)) }
   Get-Content "$env:windir\Temp\fastmedia-rustdesk.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  | $_" }
   Write-Host "================================="
 } else {
   if ($env:CASO -eq "zip") {
     $z = "$PWD\pacchetto"; New-Item -ItemType Directory -Force $z | Out-Null; Copy-Item prove/comando-zip.ps1 "$z\installa-fastmedia.ps1"
-    Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi" -OutFile "$z\rustdesk-1.5.3-x86_64.msi" -UseBasicParsing
+    Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.msi" -OutFile "$z\rustdesk-1.5.5-x86_64.msi" -UseBasicParsing
     $x = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$z\installa-fastmedia.ps1`""
     Register-ScheduledTask -TaskName zip68 -Action $x -User SYSTEM -RunLevel Highest -Force | Out-Null
     foreach ($volta in "prima volta", "seconda volta") {
@@ -258,7 +275,7 @@ if (-not (Test-Path $fmExe)) {
   Get-ChildItem "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\log" -Recurse -Filter *.log -EA SilentlyContinue | Select-String 'id updated|UUID_MISMATCH|Generated id|ID is invalid' | ForEach-Object { Write-Host "  registro RustDesk: $($_.Line)" }
   Write-Host "  ID di RustDesk adesso: $(Leggi-Id $rdExe)"
 }
-Esito "il programma installato e' la fm3" ((Impronta $dll) -eq $DLL_FM3) (Impronta $dll)
+Esito "il programma installato e' la fm4 (RustDesk 1.5.5)" ((Impronta $dll) -eq $DLL_FM4) (Impronta $dll)
 if ($env:CASO -in "aggiorna", "dopo-msi") { Esito "stesso ID di prima" ($id -eq $idVecchio) "$idVecchio -> $id" }
 if ($env:CASO -notlike "msi-*") { Controlla-Cartelle ($env:CASO -like "system-*" -or $env:CASO -in "cartelle", "dopo-msi", "nuovo-id", "zip") }
 else { Esito "ProgramData\Fastmedia: chiusa agli altri utenti" (Chiusa $stato) ((Normali $stato) -join ', ') }

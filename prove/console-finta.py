@@ -12,7 +12,8 @@ class H(BaseHTTPRequestHandler):
             j = {}
         with open("ricevuti.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"path": self.path, "id": j.get("id"), "old_id": j.get("old_id"), "hostname": j.get("hostname"),
-                                "password_lunga": len(j.get("password") or "")}) + "\n")
+                                "password_lunga": len(j.get("password") or ""),
+                                "motivo": j.get("motivo"), "da": j.get("da")}) + "\n")   # lavoro 84: /api/pc/esito
         risp = {"segreto": "segretoprova59"} if self.path.endswith("/registra") else {}
         b = json.dumps(risp).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
