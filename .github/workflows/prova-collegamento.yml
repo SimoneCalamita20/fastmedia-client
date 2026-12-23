@@ -1,0 +1,75 @@
+# Lavoro 111 (Decisione 118): prova su Windows del collegamento sul desktop senza VBScript.
+#  - «veloce»: il codice di .github/patches/collegamento.rs compilato da solo (pochi minuti);
+#  - «programma»: il programma vero, dall'artefatto della compilazione «Windows» indicata in prove/collegamento-giro.txt,
+#    confrontato con la fm4 pubblicata (che con VBScript bloccato non deve riuscire).
+# Non pubblica niente.
+name: Prova collegamento
+on:
+  push:
+    branches: [lavoro-111-collegamento]
+    paths: [".github/workflows/prova-collegamento.yml", ".github/patches/collegamento.rs", "prove/collegamento.ps1", "prove/collegamento-rs/**", "prove/collegamento-giro.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read   # per l'artefatto della compilazione, finche' non c'e' una release
+jobs:
+  veloce:
+    runs-on: windows-2022
+    steps:
+      # PRIMO passo, prima di tutto (come in tutte le prove): il runner non deve poter parlare con la produzione.
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Compila la prova
+        shell: powershell
+        run: cargo build --release --manifest-path prove/collegamento-rs/Cargo.toml
+      - name: Prova
+        shell: powershell
+        env:
+          CASO: veloce
+        run: ./prove/collegamento.ps1
+
+  programma:
+    runs-on: windows-2022
+    steps:
+      - name: Isola il runner dalla produzione
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/prove/isola.ps1" -OutFile "$env:RUNNER_TEMP\isola.ps1"
+          & "$env:RUNNER_TEMP\isola.ps1"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Programmi (build nuova dall'artefatto, fm4 dalla release, con le impronte)
+        id: p
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          giro=$(tr -dc 0-9 < prove/collegamento-giro.txt 2>/dev/null || true)
+          if [ -z "$giro" ]; then echo "nessuna compilazione indicata in prove/collegamento-giro.txt: salto"; exit 0; fi
+          echo "giro=$giro" >> "$GITHUB_OUTPUT"
+          gh run download "$giro" -R "$GITHUB_REPOSITORY" -p "windows-*" -D preso
+          mkdir -p programmi/nuovo programmi/fm4
+          (cd preso/windows-* && sha256sum -c SHA256SUMS.txt && cp FastmediaAssistenza.exe ../../programmi/nuovo/)
+          gh release download v1.5.5-fm4 -R "$GITHUB_REPOSITORY" -p FastmediaAssistenza.exe -p SHA256SUMS.txt -D programmi/fm4
+          (cd programmi/fm4 && tr -d '\r' < SHA256SUMS.txt | grep -E '[ *]FastmediaAssistenza\.exe$' | sha256sum -c -)
+      - name: Prova
+        if: steps.p.outputs.giro != ''
+        shell: powershell
+        timeout-minutes: 20
+        env:
+          CASO: programma
+        run: ./prove/collegamento.ps1
+      - name: Foto
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: foto-collegamento
+          path: foto/*
+          if-no-files-found: ignore
+          retention-days: 7
