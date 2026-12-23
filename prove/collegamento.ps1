@@ -1,4 +1,4 @@
-# Lavoro 111 (Decisione 118): «Crea collegamento sul desktop» su un PC senza VBScript.
+﻿# Lavoro 111 (Decisione 118): «Crea collegamento sul desktop» su un PC senza VBScript.
 # Runner gia' isolato dalla produzione (prove/isola.ps1). Dati inventati: gli ID qui sotto non sono PC veri.
 #   CASO=veloce     il codice di .github/patches/collegamento.rs compilato da solo (prove/collegamento-rs)
 #   CASO=programma  il programma vero (artefatto della compilazione in programmi/nuovo, la fm4 in programmi/fm4):
@@ -58,7 +58,8 @@ switch ($env:CASO) {
   # 5. cartella dove non si puo' scrivere: errore, non «riuscito»
   $chiusa = "$env:TEMP\chiusa111"; New-Item -ItemType Directory -Force $chiusa | Out-Null
   & icacls $chiusa /inheritance:r /deny "*S-1-1-0:(OI)(CI)(W)" | Out-Null
-  $o = & $exe $np "123456789" $chiusa 2>&1; $c = $LASTEXITCODE
+  $ErrorActionPreference = "Continue"; $o = (& $exe $np "123456789" $chiusa 2>&1 | Out-String).Trim(); $c = $LASTEXITCODE; $ErrorActionPreference = "Stop"
+  Write-Host "  errore scritto dal programma: $o"
   Esito "cartella chiusa: il programma dice errore" ($c -ne 0 -and -not (Test-Path "$chiusa\123456789.lnk")) "uscita $c $o"
   & icacls $chiusa /reset | Out-Null
 }
