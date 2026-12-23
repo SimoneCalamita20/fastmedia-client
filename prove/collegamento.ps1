@@ -139,7 +139,7 @@ public static class W {
     $box = [W]::FindWindow("#32770", $app); $testo = if ($box -ne [IntPtr]::Zero) { [W]::Testo($box) } else { "" }
     Write-Host "$quale`: finestra del programma dopo il clic: '$testo'"
     $c = Test-Path $lnk
-    if ($atteso -eq "errore") {
+    if ($atteso -is [string]) {   # «errore» (attenzione: $true -eq "errore" in PowerShell e' vero)
       Esito "$quale`: il programma dice che NON e' riuscito, col motivo" ($testo -match 'Non . stato possibile creare il collegamento' -and $testo -match 'Motivo')
       Esito "$quale`: nessun collegamento nella cartella chiusa" (-not (Test-Path "$env:TEMP\chiusa111\123456789.lnk"))
     } elseif ($atteso) {
@@ -168,7 +168,7 @@ public static class W {
   # Desktop dove non si puo' scrivere: il programma deve dire che non e' riuscito (prima diceva sempre «Riuscito»)
   $usf = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"; $prima = (Get-Item $usf).GetValue("Desktop", $null, "DoNotExpandEnvironmentNames")
   $chiusa = "$env:TEMP\chiusa111"; New-Item -ItemType Directory -Force $chiusa | Out-Null
-  & icacls $chiusa /inheritance:r /grant "*S-1-1-0:(OI)(CI)(RX)" | Out-Null
+  & icacls $chiusa /inheritance:r /deny "*S-1-1-0:(OI)(CI)(W)" | Out-Null
   Set-ItemProperty $usf Desktop $chiusa -Type ExpandString
   Prova "nuovo-errore" "errore"
   Set-ItemProperty $usf Desktop $prima -Type ExpandString; & icacls $chiusa /reset | Out-Null
