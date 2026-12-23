@@ -139,7 +139,10 @@ public static class W {
     $box = [W]::FindWindow("#32770", $app); $testo = if ($box -ne [IntPtr]::Zero) { [W]::Testo($box) } else { "" }
     Write-Host "$quale`: finestra del programma dopo il clic: '$testo'"
     $c = Test-Path $lnk
-    if ($atteso) {
+    if ($atteso -eq "errore") {
+      Esito "$quale`: il programma dice che NON e' riuscito, col motivo" ($testo -match 'Non . stato possibile creare il collegamento' -and $testo -match 'Motivo')
+      Esito "$quale`: nessun collegamento nella cartella chiusa" (-not (Test-Path "$env:TEMP\chiusa111\123456789.lnk"))
+    } elseif ($atteso) {
       Esito "$quale`: collegamento creato sul desktop con VBScript bloccato" $c
       Esito "$quale`: il programma dice che e' riuscito" ($testo -match 'Collegamento creato sul desktop')
       if ($c) {
@@ -162,21 +165,39 @@ public static class W {
   # prima la fm4 (controllo: deve NON riuscire, se no il blocco non blocca e la prova non dimostra niente), poi la build nuova
   if (Test-Path programmi\fm4\FastmediaAssistenza.exe) { Installa programmi\fm4\FastmediaAssistenza.exe; Prova "fm4" $false; Disinstalla }
   Installa programmi\nuovo\FastmediaAssistenza.exe; Prova "nuovo" $true
+  # Desktop dove non si puo' scrivere: il programma deve dire che non e' riuscito (prima diceva sempre «Riuscito»)
+  $usf = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"; $prima = (Get-Item $usf).GetValue("Desktop", $null, "DoNotExpandEnvironmentNames")
+  $chiusa = "$env:TEMP\chiusa111"; New-Item -ItemType Directory -Force $chiusa | Out-Null
+  & icacls $chiusa /inheritance:r /grant "*S-1-1-0:(OI)(CI)(RX)" | Out-Null
+  Set-ItemProperty $usf Desktop $chiusa -Type ExpandString
+  Prova "nuovo-errore" "errore"
+  Set-ItemProperty $usf Desktop $prima -Type ExpandString; & icacls $chiusa /reset | Out-Null
   # il file .url della console (master/app/scheda_pc.py, testo_collegamento: stesso formato, PC e chiave finti) apre il programma
   $chiave = [uri]::EscapeDataString("Ab+cd=").Replace("%2F", "/")
   $url = "[InternetShortcut]`r`nURL=fastmediaassistenza://connect/123456789@sede-a.prova.invalid?key=$chiave`r`nIconFile=$prog`r`nIconIndex=0`r`n"
-  foreach ($caso in "salvato", "scaricato da internet") {
-    $f = Join-Path (Desktop) "PC-PROVA-111 ($caso).url"; [IO.File]::WriteAllText($f, $url, [Text.Encoding]::ASCII)
-    if ($caso -ne "salvato") { Set-Content -LiteralPath $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=http://console.prova.invalid/" }
-    # da Esplora risorse, come un doppio clic: un eventuale avviso di Windows non blocca lo script
-    Chiudi; Start-Process explorer.exe "`"$f`""; Start-Sleep 12; Foto "url-$caso"
-    $cl = @(Get-CimInstance Win32_Process -Filter "Name='$app.exe'" | ForEach-Object { "$($_.CommandLine)" })
-    $aperto = @($cl | Where-Object { $_ -match 'fastmediaassistenza://connect/123456789@sede-a\.prova\.invalid' }).Count -ge 1
-    $avvisi = @(Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning|Open File' } | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" })
-    Write-Host "file .url $caso`: programma aperto=$aperto; finestre di avviso: $($avvisi -join ', ')"
-    if ($caso -eq "salvato") { Esito "file .url della console: apre $app collegato al PC" $aperto ($cl -join ' | ') }
-    Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning' } | Stop-Process -Force -EA SilentlyContinue
-  }
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  function Aperto { @(Get-CimInstance Win32_Process -Filter "Name='$app.exe'" | Where-Object { "$($_.CommandLine)" -match 'fastmediaassistenza://connect/123456789@sede-a\.prova\.invalid' }).Count -ge 1 }
+  function Avviso { @(Get-Process | Where-Object { $_.MainWindowTitle -match 'Security Warning|Avviso di sicurezza' })[0] }
+  function ApriUrl($f) { Chiudi; Start-Process explorer.exe "`"$f`""; Start-Sleep 10 }
+  # 1. file salvato (senza il segno «da internet»)
+  $f = Join-Path (Desktop) "PC-PROVA-111.url"; [IO.File]::WriteAllText($f, $url, [Text.Encoding]::ASCII)
+  ApriUrl $f; Foto "url-1-salvato"
+  Esito "file .url della console: apre $app collegato al PC" (Aperto)
+  # 2. lo stesso file scaricato da un browser (segno «da internet»): Windows chiede, poi «Apri»
+  $f = Join-Path (Desktop) "PC-PROVA-112.url"; [IO.File]::WriteAllText($f, $url, [Text.Encoding]::ASCII)
+  Set-Content -LiteralPath $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=http://console.prova.invalid/"
+  ApriUrl $f; Foto "url-2-scaricato"; $a = Avviso
+  Write-Host "file .url scaricato: avviso di Windows = '$(if ($a) { $a.MainWindowTitle })'; programma aperto senza conferma = $(Aperto)"
+  Esito "file .url scaricato: Windows chiede prima di aprirlo" ([bool]$a -and -not (Aperto))
+  if ($a) { [Microsoft.VisualBasic.Interaction]::AppActivate($a.Id); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("%o"); Start-Sleep 10 }
+  Foto "url-3-dopo-apri"
+  Esito "file .url scaricato: dopo «Apri» si apre $app collegato al PC" (Aperto)
+  # 3. di nuovo, senza «Sblocca»: chiede ancora? Poi «Sblocca» (Unblock-File = Proprieta' -> Sblocca) e niente piu' domanda
+  ApriUrl $f; $a = Avviso; Write-Host "file .url scaricato, secondo doppio clic: avviso di nuovo = $([bool]$a)"
+  if ($a) { Stop-Process -Id $a.Id -Force -EA SilentlyContinue }
+  Unblock-File -LiteralPath $f; ApriUrl $f; Foto "url-4-sbloccato"
+  Esito "file .url sbloccato: si apre senza domande" ((-not (Avviso)) -and (Aperto))
+  Get-Process | Where-Object { $_.MainWindowTitle -match 'Security Warning|Avviso di sicurezza' } | Stop-Process -Force -EA SilentlyContinue
   Chiudi
 }
 default { throw "caso sconosciuto" }
