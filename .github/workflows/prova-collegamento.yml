@@ -57,7 +57,7 @@ jobs:
           mkdir -p programmi/nuovo programmi/fm4
           (cd preso/windows-* && sha256sum -c SHA256SUMS.txt && cp FastmediaAssistenza.exe ../../programmi/nuovo/)
           gh release download v1.5.5-fm4 -R "$GITHUB_REPOSITORY" -p FastmediaAssistenza.exe -p SHA256SUMS.txt -D programmi/fm4
-          (cd programmi/fm4 && grep ' FastmediaAssistenza.exe$' SHA256SUMS.txt | sha256sum -c -)
+          (cd programmi/fm4 && tr -d '\r' < SHA256SUMS.txt | grep -E '[ *]FastmediaAssistenza\.exe$' | sha256sum -c -)
       - name: Prova
         if: steps.p.outputs.giro != ''
         shell: powershell
