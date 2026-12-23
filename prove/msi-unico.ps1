@@ -145,6 +145,44 @@ function Lancia-Giro {
 function Esiti-Giro { @(Ricevuti giro | Where-Object { $_.esito }) }
 function Risposta-Giro($marchio) { $x = $si.Clone(); $x["giro"] = @{ ok = $true; marchio = $marchio }; Risposte $x }
 function Senza-Resti { -not @(Get-ChildItem "$giroDir\aggiornamento" -Filter '*.exe' -EA SilentlyContinue).Count }
+# --- 3.0.12 (lavoro 110 della console): PC di un tecnico, con la console come «Server API» ----------------------------------------
+function Opz($e, $o) { ((& $e --option $o | Out-String) -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Last 1) }
+function Cfg($h, $k, $api) { $j = '{"host":"' + $h + '","relay":"' + $h + '","api":"' + $api + '","key":"' + $k + '"}'; $b = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($j)).Replace('+', '-').Replace('/', '_').ToCharArray(); [array]::Reverse($b); -join $b }
+function Server-Di($e) { "$(Opz $e 'custom-rendezvous-server')|$(Opz $e 'api-server')|$(Opz $e 'key')" }
+function Metti($e, $c) { & $e --config $c | Out-Null; Start-Sleep 5; Remove-Item "$env:ProgramData\Fastmedia\configurazione-sede.txt" -Force -EA SilentlyContinue }
+function Prova-Tecnico($e, $pacchettoTecnici, $pacchettoCliente, $svc) {
+  # 1. il PC di un tecnico come lo prepara la pagina «Programma per i tecnici» su Windows: server Fastmedia dell'MSI, console come Server API
+  $t = File-Msi $pacchettoTecnici "Fastmedia-Tecnici.msi"
+  Esito "PC del tecnico preparato col pacchetto dei tecnici" ((Msi "/i `"$t`"") -eq 0 -and (Opz $e 'api-server') -eq $n.fmConsole -and (Servizio $svc) -eq "Running") (Server-Di $e)
+  $id = Id $e
+  # 2. il file della pagina download del server Fastmedia (nome corto col codice): resta la console
+  $f = File-Msi $pacchettoCliente "Fastmedia-Assistenza-licensed-$($n.codiceA).msi"
+  Esito "MSI del server Fastmedia sul PC del tecnico: uscita 0" ((Msi "/i `"$f`"") -eq 0)
+  $r = @(Ricevuti registra)
+  Esito "Server API: resta la console" ((Opz $e 'api-server') -eq $n.fmConsole) (Server-Di $e)
+  Esito "server e chiave del server Fastmedia" ((Opz $e 'custom-rendezvous-server') -eq $n.fmHost -and (Opz $e 'key') -eq $n.fmChiave) (Server-Di $e)
+  Esito "registrato con lo stesso ID e una password di 20 caratteri" ($r.Count -eq 1 -and $r[0].id -eq $id -and $r[0].password.Length -eq 20) "$($r.Count) $id"
+  Esito "nel registro: «E' il PC di un tecnico»" (Select-String -Path $log -SimpleMatch "E' il PC di un tecnico: la rubrica e l'accesso alla console restano." -Quiet)
+  # 3. nome vecchio della console (porta 8443 dello stesso server) e file col nome lungo del server Fastmedia (sede A, interna)
+  Risposte ($si + @{ } | ForEach-Object { $x = $_.Clone(); $x["msi-server"] = @{ nostre = @($n.fmChiave, $n.chiaveA); tolte = @() }; $x })
+  Metti $e (Cfg $n.fmHost $n.fmChiave "https://sede-a.prova.invalid:8443")
+  Esito "preparazione: Server API = nome vecchio della console" ((Opz $e 'api-server') -eq "https://sede-a.prova.invalid:8443") (Server-Di $e)
+  $g = File-Msi $pacchettoCliente "Fastmedia-Assistenza-Sede-A-licensed-$($n.interna).msi"
+  Esito "nome lungo del server Fastmedia, Server API col nome vecchio: resta la console (quella di oggi)" ((Msi "/i `"$g`"") -eq 0 -and (Opz $e 'api-server') -eq $n.fmConsole -and (Opz $e 'key') -eq $n.chiaveA -and (Opz $e 'custom-rendezvous-server') -eq "sede-a.prova.invalid") (Server-Di $e)
+  # 4. PC col server come Server API (cliente): come prima, il server
+  Metti $e (Cfg "sede-a.prova.invalid" $n.chiaveA "https://sede-a.prova.invalid")
+  Esito "PC di un cliente (Server API = il server): resta il server" ((Msi "/i `"$g`"") -eq 0 -and (Opz $e 'api-server') -eq "https://sede-a.prova.invalid" -and (Opz $e 'key') -eq $n.chiaveA) (Server-Di $e)
+  # 5. Server API di un'altra console (non la nostra): il server, come prima
+  Metti $e (Cfg "sede-a.prova.invalid" $n.chiaveA "https://console.altra.prova.invalid")
+  Esito "Server API di un'altra console: messo il server" ((Msi "/i `"$g`"") -eq 0 -and (Opz $e 'api-server') -eq "https://sede-a.prova.invalid") (Server-Di $e)
+  # 6. server dedicato (sede B) sul PC del tecnico: il PC si sposta come sempre (Decisioni 55-61), Server API compreso
+  Metti $e (Cfg "sede-a.prova.invalid" $n.chiaveA $n.fmConsole)
+  Esito "preparazione: di nuovo la console" ((Opz $e 'api-server') -eq $n.fmConsole) (Server-Di $e)
+  $b = File-Msi $pacchettoCliente "Fastmedia-Assistenza-Sede-B-licensed-$($n.dedicata).msi"
+  Esito "server dedicato sul PC del tecnico: spostato, Server API del server dedicato" ((Msi "/i `"$b`"") -eq 0 -and (Opz $e 'key') -eq $n.chiaveB -and (Opz $e 'api-server') -eq "https://sede-b.prova.invalid") (Server-Di $e)
+  Esito "stesso ID dall'inizio alla fine" ((Id $e) -eq $id) "$id $(Id $e)"
+  Esito "un programma solo acceso" (($svc -eq "RustDesk" -and -not (Test-Path $fm)) -or ($svc -eq "FastmediaAssistenza" -and ((Servizio RustDesk) -ne "Running"))) "$(Stato-Rd) | $(Stato-Fm)"
+}
 switch ($env:CASO) {
 "nuovo" {
   # il primo scaricamento, rinominato dal browser perche' ce n'era gia' uno
@@ -829,6 +867,8 @@ switch ($env:CASO) {
   Esito "alla console una riga «da msi» col motivo «non parte»" ($e.Count -eq 1 -and $e[0].da -eq 'msi' -and $e[0].motivo -match 'non parte') ($e | ConvertTo-Json -Compress)
   Esito "un solo collegamento, apre RustDesk" (Uno-Solo $rd) (Testo-Collegamenti)
 }
+"tecnico-pc" { Prova-Tecnico $rd "Fastmedia-RustDesk-Tecnici.msi" "Fastmedia-Assistenza.msi" RustDesk }
+"tecnico-pc-marchio" { Prova-Tecnico $fm "Fastmedia-Tecnici-marchio.msi" "Fastmedia-Assistenza-marchio.msi" FastmediaAssistenza }
 default { throw "caso sconosciuto" }
 }
 Stop-Process -Id $console.Id -Force -EA SilentlyContinue

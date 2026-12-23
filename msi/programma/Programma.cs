@@ -514,10 +514,39 @@ namespace Fastmedia
         private static void Configura(Sede sede, string cfg)
         {
             Sis.Scrivi("Collego il programma al server " + sede.Host);
-            Sis.Leggi(exe, "--config " + cfg);
+            var usa = cfg;
+            // 3.0.12 (lavoro 110 della console): PC di un tecnico, che ha la console come «Server API» (rubrica, «Accedi», Microsoft).
+            // Resta la console, come fa il comando dell'accesso diretto dal lavoro 109: se no il tecnico non entra piu'. Solo per il server
+            // Fastmedia (un server dedicato sposta il PC come sempre) e non nel pacchetto dei tecnici, che la console la mette gia'.
+            // Nel segno della configurazione resta quella della sede: una riparazione non rifa' niente
+            if (sede.Interna && !tecnici && DiUnTecnico(sede))
+            {
+                usa = new Sede { Host = sede.Host, Chiave = sede.Chiave, Api = Sede.FM_CONSOLE }.Config();   // la console di oggi (Decisione 57)
+                Sis.Scrivi("E' il PC di un tecnico: la rubrica e l'accesso alla console restano.");
+            }
+            Sis.Leggi(exe, "--config " + usa);
             Sis.Pausa(2);
             Sis.RiavviaServizio(app);
             File.WriteAllText(SegnoConfig, cfg);
+        }
+
+        /// <summary>3.0.12 (lavoro 110): il «Server API» del programma e' un indirizzo della console? Tutti i suoi nomi: quello di oggi
+        /// (Sede.FM_CONSOLE; Sis.Console e' lo stesso, tranne nella build di prova) e quello vecchio sullo stesso server, porta 8443
+        /// (Decisione 57: resta acceso). Tre letture come il comando: subito dopo il riavvio del servizio la risposta puo' essere vuota.</summary>
+        private static bool DiUnTecnico(Sede sede)
+        {
+            var nomi = new[] { Sis.Console, Sede.FM_CONSOLE, "https://" + Sede.FM_HOST + ":8443", "https://" + sede.Host + ":8443" }
+                .Select(n => n.TrimEnd('/')).ToArray();
+            var ora = "";
+            for (var k = 0; k < 3 && ora == "" && File.Exists(exe); k++)
+            {
+                if (k > 0) Sis.Pausa(2);
+                var righe = Sis.Leggi(exe, "--option api-server").Split('\n').Select(r => r.Trim()).Where(r => r != "").ToArray();
+                ora = righe.Length > 0 ? righe[righe.Length - 1].TrimEnd('/') : "";
+            }
+            var si = ora != "" && nomi.Contains(ora, StringComparer.OrdinalIgnoreCase);
+            Sis.Scrivi("Server API del programma: " + (ora == "" ? "nessuno" : si ? "la console" : "un altro"));
+            return si;
         }
 
         /// <summary>3.0.9: si puo' tornare a RustDesk ufficiale? Solo nel passaggio da RustDesk (c'e' ancora, col suo servizio) e se
