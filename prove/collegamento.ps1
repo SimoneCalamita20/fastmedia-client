@@ -161,6 +161,21 @@ public static class W {
   # prima la fm4 (controllo: deve NON riuscire, se no il blocco non blocca e la prova non dimostra niente), poi la build nuova
   if (Test-Path programmi\fm4\FastmediaAssistenza.exe) { Installa programmi\fm4\FastmediaAssistenza.exe; Prova "fm4" $false; Disinstalla }
   Installa programmi\nuovo\FastmediaAssistenza.exe; Prova "nuovo" $true
+  # il file .url della console (master/app/scheda_pc.py, testo_collegamento: stesso formato, PC e chiave finti) apre il programma
+  $chiave = [uri]::EscapeDataString("Ab+cd=").Replace("%2F", "/")
+  $url = "[InternetShortcut]`r`nURL=fastmediaassistenza://connect/123456789@sede-a.prova.invalid?key=$chiave`r`nIconFile=$prog`r`nIconIndex=0`r`n"
+  foreach ($caso in "salvato", "scaricato da internet") {
+    $f = Join-Path (Desktop) "PC-PROVA-111 ($caso).url"; [IO.File]::WriteAllText($f, $url, [Text.Encoding]::ASCII)
+    if ($caso -ne "salvato") { Set-Content -LiteralPath $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=http://console.prova.invalid/" }
+    Chiudi; Start-Process $f; Start-Sleep 12; Foto "url-$caso"
+    $cl = @(Get-CimInstance Win32_Process -Filter "Name='$app.exe'" | ForEach-Object { "$($_.CommandLine)" })
+    $aperto = @($cl | Where-Object { $_ -match 'fastmediaassistenza://connect/123456789@sede-a\.prova\.invalid' }).Count -ge 1
+    $avvisi = @(Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning' } | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" })
+    Write-Host "file .url $caso`: programma aperto=$aperto; finestre di avviso: $($avvisi -join ', ')"
+    if ($caso -eq "salvato") { Esito "file .url della console: apre $app collegato al PC" $aperto ($cl -join ' | ') }
+    Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning' } | Stop-Process -Force -EA SilentlyContinue
+  }
+  Chiudi
 }
 default { throw "caso sconosciuto" }
 }
