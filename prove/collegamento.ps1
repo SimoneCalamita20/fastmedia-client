@@ -103,7 +103,7 @@ public static class W {
   function ClicSu($el) { $r = $el.Current.BoundingRectangle; Clic ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)) }
   function Nomi($quanti = 60) {
     $tutti = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-    @($tutti | Where-Object { $_.Current.Name } | Select-Object -First $quanti | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.','')='$($_.Current.Name)' @$([int]$_.Current.BoundingRectangle.X),$([int]$_.Current.BoundingRectangle.Y)" })
+    @($tutti | Where-Object { $_.Current.Name } | Select-Object -First $quanti | ForEach-Object { try { "'$($_.Current.Name)' @$($_.Current.BoundingRectangle.X),$($_.Current.BoundingRectangle.Y)" } catch { "'$($_.Current.Name)'" } })
   }
   function Profilo {
     # programma in italiano, sulla scheda «Recenti», con un PC finto tra i recenti
@@ -129,11 +129,11 @@ public static class W {
     Start-Sleep 5; [W]::MoveWindow($f.MainWindowHandle, 10, 10, 980, 680, $true) | Out-Null; [W]::SetForegroundWindow($f.MainWindowHandle) | Out-Null; Start-Sleep 12
     Foto "$quale-1-recenti"
     # menu del PC: il pulsante «...» della scheda del PC (UI Automation; se Flutter non lo espone, la posizione misurata nella foto)
-    $piu = Trova "More"; if (-not $piu) { $piu = Trova "Altro" }
-    if ($piu) { ClicSu $piu } elseif ($env:PIU) { $x, $y = $env:PIU -split ','; Clic ([int]$x) ([int]$y) } else { Write-Host "elementi visti: $((Nomi) -join '; ')" }
+    # posizione misurata nella foto del giro 51383698489 (finestra 980x680 in 10,10): i tre puntini della scheda del PC
+    Clic 436 327
     Start-Sleep 3; Foto "$quale-2-menu"
     $voce = Trova "Crea collegamento sul desktop"
-    if ($voce) { ClicSu $voce } elseif ($env:VOCE) { $x, $y = $env:VOCE -split ','; Clic ([int]$x) ([int]$y) } else { Write-Host "elementi visti col menu aperto: $((Nomi 120) -join '; ')" }
+    if ($voce) { ClicSu $voce } elseif ($env:VOCE) { $x, $y = $env:VOCE -split ','; Clic ([int]$x) ([int]$y) } else { Write-Host "voce non trovata da UI Automation; elementi visti col menu aperto: $((Nomi 120) -join '; ')"; Foto "$quale-2b-menu" }
     Start-Sleep 6; Foto "$quale-3-dopo"
     $box = [W]::FindWindow("#32770", $app); $testo = if ($box -ne [IntPtr]::Zero) { [W]::Testo($box) } else { "" }
     Write-Host "$quale`: finestra del programma dopo il clic: '$testo'"
