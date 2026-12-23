@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Modifiche di Fastmedia al codice di RustDesk 1.5.3 (lavoro 67), prima della compilazione. Uso: fastmedia.py [cartella di RustDesk]
+"""Modifiche di Fastmedia al codice di RustDesk (lavoro 67, dal 1.5.3; lavoro 111), prima della compilazione. Uso: fastmedia.py [cartella di RustDesk]
 Ogni pezzo da cambiare deve esserci esattamente una volta: se RustDesk lo sposta la compilazione si ferma qui."""
 import os
 import sys
@@ -72,5 +72,110 @@ cambia("flutter/lib/desktop/pages/desktop_setting_page.dart", [
                 decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
                 padding:
                     const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+'''),
+])
+
+# Lavoro 111 (Decisione 118): «Crea collegamento sul desktop» senza VBScript. RustDesk scrive un .vbs e lo lancia con cscript:
+# antivirus o Windows senza VBScript lo bloccano e il programma diceva lo stesso «Riuscito». Il collegamento ora lo crea Windows
+# (collegamento.rs, incollato in installer_shell.rs); l'esito, buono o no, lo dice una finestra del programma.
+COLLEGAMENTO = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "collegamento.rs"), encoding="utf-8").read()
+cambia("src/platform/windows/installer_shell.rs", [
+    ('''struct ShellComGuard;
+''', COLLEGAMENTO + '''
+struct ShellComGuard;
+'''),
+])
+cambia("src/platform/windows.rs", [
+    ('''pub fn create_shortcut(id: &str) -> ResultType<()> {
+    if !crate::common::is_valid_untrusted_peer_id(id) {
+        bail!("Invalid peer id for shortcut");
+    }
+
+    let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
+    // https://github.com/rustdesk/rustdesk/issues/13735
+    // Replace ':' with '_' for filename since ':' is not allowed in Windows filenames
+    // https://github.com/rustdesk/hbb_common/blob/8b0e25867375ba9e6bff548acf44fe6d6ffa7c0e/src/config.rs#L1384
+    let filename = id.replace(':', "_");
+    let shortcut_icon_location = get_shortcut_icon_location("", &exe);
+    let shortcut = write_vbs(
+        format!(
+            "
+Set oWS = WScript.CreateObject(\\"WScript.Shell\\")
+strDesktop = oWS.SpecialFolders(\\"Desktop\\")
+Set objFSO = CreateObject(\\"Scripting.FileSystemObject\\")
+sLinkFile = objFSO.BuildPath(strDesktop, \\"{filename}.lnk\\")
+Set oLink = oWS.CreateShortcut(sLinkFile)
+    oLink.TargetPath = \\"{exe}\\"
+    oLink.Arguments = \\"--connect {id}\\"
+    {shortcut_icon_location}
+oLink.Save
+        "
+        ),
+        "connect_shortcut",
+    )?
+    .to_str()
+    .unwrap_or("")
+    .to_owned();
+    std::process::Command::new("cscript")
+        .arg(&shortcut)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?;
+    allow_err!(std::fs::remove_file(shortcut));
+    Ok(())
+}
+''', '''pub fn create_shortcut(id: &str) -> ResultType<()> {
+    // Fastmedia, lavoro 111: niente VBScript e l'esito si vede sempre (prima un errore spariva e restava «Riuscito»)
+    let res = create_connect_shortcut(id);
+    let (text, error) = match &res {
+        Ok(path) => {
+            log::info!("Desktop shortcut created: {:?}", path);
+            (format!("Collegamento creato sul desktop:\\n{}", path.display()), false)
+        }
+        Err(err) => {
+            log::error!("Failed to create desktop shortcut for {}: {}", id, err);
+            (
+                format!("Non è stato possibile creare il collegamento sul desktop.\\n\\nMotivo: {}", err),
+                true,
+            )
+        }
+    };
+    std::thread::spawn(move || shortcut_message_box(&text, error));
+    res.map(|_| ())
+}
+
+fn create_connect_shortcut(id: &str) -> ResultType<PathBuf> {
+    if !crate::common::is_valid_untrusted_peer_id(id) {
+        bail!("Invalid peer id for shortcut");
+    }
+
+    let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
+    // https://github.com/rustdesk/rustdesk/issues/13735
+    // Replace ':' with '_' for filename since ':' is not allowed in Windows filenames
+    // https://github.com/rustdesk/hbb_common/blob/8b0e25867375ba9e6bff548acf44fe6d6ffa7c0e/src/config.rs#L1384
+    let filename = id.replace(':', "_");
+    let icon = if exe.is_empty() { None } else { get_custom_icon("", &exe) };
+    installer_shell::save_connect_shortcut(&exe, &format!("--connect {id}"), icon.as_deref(), &filename)
+}
+
+fn shortcut_message_box(text: &str, error: bool) {
+    let text = wide_string(text);
+    let caption = wide_string(&crate::get_app_name());
+    let icon = if error { MB_ICONERROR } else { MB_ICONINFORMATION };
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | icon | MB_SETFOREGROUND | MB_TOPMOST,
+        )
+    };
+}
+'''),
+])
+cambia("flutter/lib/common/widgets/peer_card.dart", [
+    ('''        bind.mainCreateShortcut(id: id);
+        showToast(translate('Successful'));
+''', '''        // Fastmedia, lavoro 111: l'esito (riuscito o no) lo dice la finestra del programma
+        bind.mainCreateShortcut(id: id);
 '''),
 ])

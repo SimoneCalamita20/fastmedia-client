@@ -1,0 +1,11 @@
+# Lavoro 111: prova veloce su Windows del collegamento sul desktop senza VBScript (.github/patches/collegamento.rs),
+# lo stesso codice che fastmedia.py incolla in RustDesk. Si compila in pochi minuti invece dell'ora del programma intero.
+[package]
+name = "collegamento"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+windows = { version = "=0.61.1", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
