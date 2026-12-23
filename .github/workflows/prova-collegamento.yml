@@ -61,6 +61,7 @@ jobs:
       - name: Prova
         if: steps.p.outputs.giro != ''
         shell: powershell
+        timeout-minutes: 20
         env:
           CASO: programma
         run: ./prove/collegamento.ps1

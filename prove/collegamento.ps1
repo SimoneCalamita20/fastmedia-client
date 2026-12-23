@@ -133,7 +133,8 @@ public static class W {
     Clic 436 327
     Start-Sleep 3; Foto "$quale-2-menu"
     $voce = Trova "Crea collegamento sul desktop"
-    if ($voce) { ClicSu $voce } elseif ($env:VOCE) { $x, $y = $env:VOCE -split ','; Clic ([int]$x) ([int]$y) } else { Write-Host "voce non trovata da UI Automation; elementi visti col menu aperto: $((Nomi 120) -join '; ')"; Foto "$quale-2b-menu" }
+    # voce del menu misurata nella foto del giro 51384205853 (UI Automation non la trova per nome)
+    if ($voce) { ClicSu $voce } elseif ($true) { Clic 559 574 } else { Write-Host "voce non trovata da UI Automation; elementi visti col menu aperto: $((Nomi 120) -join '; ')"; Foto "$quale-2b-menu" }
     Start-Sleep 6; Foto "$quale-3-dopo"
     $box = [W]::FindWindow("#32770", $app); $testo = if ($box -ne [IntPtr]::Zero) { [W]::Testo($box) } else { "" }
     Write-Host "$quale`: finestra del programma dopo il clic: '$testo'"
@@ -167,10 +168,11 @@ public static class W {
   foreach ($caso in "salvato", "scaricato da internet") {
     $f = Join-Path (Desktop) "PC-PROVA-111 ($caso).url"; [IO.File]::WriteAllText($f, $url, [Text.Encoding]::ASCII)
     if ($caso -ne "salvato") { Set-Content -LiteralPath $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=http://console.prova.invalid/" }
-    Chiudi; Start-Process $f; Start-Sleep 12; Foto "url-$caso"
+    # da Esplora risorse, come un doppio clic: un eventuale avviso di Windows non blocca lo script
+    Chiudi; Start-Process explorer.exe "`"$f`""; Start-Sleep 12; Foto "url-$caso"
     $cl = @(Get-CimInstance Win32_Process -Filter "Name='$app.exe'" | ForEach-Object { "$($_.CommandLine)" })
     $aperto = @($cl | Where-Object { $_ -match 'fastmediaassistenza://connect/123456789@sede-a\.prova\.invalid' }).Count -ge 1
-    $avvisi = @(Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning' } | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" })
+    $avvisi = @(Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning|Open File' } | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" })
     Write-Host "file .url $caso`: programma aperto=$aperto; finestre di avviso: $($avvisi -join ', ')"
     if ($caso -eq "salvato") { Esito "file .url della console: apre $app collegato al PC" $aperto ($cl -join ' | ') }
     Get-Process | Where-Object { $_.MainWindowTitle -match 'Security|Sicurezza|Avviso|Warning' } | Stop-Process -Force -EA SilentlyContinue
